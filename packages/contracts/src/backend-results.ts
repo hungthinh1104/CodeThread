@@ -10,6 +10,11 @@ import {
   getSourceEvidenceResponseSchema,
   listSymbolsResponseSchema,
 } from './source-queries.js';
+import {
+  findTestsForSymbolResponseSchema,
+  getTestTraceResponseSchema,
+  listTestsResponseSchema,
+} from './test-queries.js';
 
 const generation = z
   .union([
@@ -139,6 +144,11 @@ export const backendApiResponseSchemas = {
   'POST /v1/scans/:id/projects/:projectId/paths': findSymbolPathsResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/evidence':
     getSourceEvidenceResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/tests': listTestsResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/test-trace':
+    getTestTraceResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/symbol-tests':
+    findTestsForSymbolResponseSchema,
   'GET /v1/ai/status': aiStatusResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/ai/synthesize':
     aiSynthesisResponseSchema,

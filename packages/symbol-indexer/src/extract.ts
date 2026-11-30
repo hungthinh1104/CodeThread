@@ -13,6 +13,7 @@ import type {
 } from '@codethread/code-model';
 import type { WorkerOutput } from './protocol.js';
 import { hash, identity } from './identity.js';
+import { extractTests } from './extract-tests.js';
 
 type ReferenceArgument =
   ts.PropertyAccessExpression | ts.ElementAccessExpression;
@@ -956,6 +957,29 @@ export function extractFacts(
       code: 'RESOURCE_LIMIT',
       message: 'Relationship site limit exceeded',
     };
+  const extractedTests = extractTests({
+    snapshotId: base.snapshotId,
+    checker,
+    sourceFiles,
+    files,
+    declarations,
+    methods,
+    constCallables,
+    evidence,
+    hasErrors,
+    hasBindingErrors,
+    diagnostics,
+  });
+  if (
+    extractedTests.tests.length > limits.maxDeclarations ||
+    extractedTests.testSteps.length > limits.maxRelations ||
+    extractedTests.testLinks.length > limits.maxRelations
+  )
+    return {
+      ok: false,
+      code: 'RESOURCE_LIMIT',
+      message: 'Test extraction output exceeded declared limits',
+    };
   const counts = {
     files: base.files.length,
     declarations: symbols.length,
@@ -1037,11 +1061,19 @@ export function extractFacts(
         'references.v1': 'partial',
         'property_calls.v1': 'partial',
         'arrow_functions.v1': 'partial',
-        'test_behavior.v1': 'not_analyzed',
+        'test_behavior.v1':
+          extractedTests.tests.length > 0 ? 'partial' : 'not_analyzed',
         'decorators.v1': decoratorCount > 0 ? 'unsupported' : 'not_analyzed',
         'framework_wiring.v1': 'not_analyzed',
         'constructors.v1': 'not_analyzed',
       },
+      ...(extractedTests.tests.length > 0
+        ? {
+            tests: extractedTests.tests,
+            testSteps: extractedTests.testSteps,
+            testLinks: extractedTests.testLinks,
+          }
+        : {}),
     },
     ...(contextDiagnostics === undefined ? {} : { contextDiagnostics }),
   };

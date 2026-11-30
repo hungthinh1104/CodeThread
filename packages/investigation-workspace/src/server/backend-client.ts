@@ -3,6 +3,9 @@ import {
   backendApiErrorResponseSchema,
   backendApiResponseSchemas,
   findSymbolPathsRequestSchema,
+  findTestsForSymbolRequestSchema,
+  getTestTraceRequestSchema,
+  listTestsRequestSchema,
 } from '@codethread/contracts';
 import { z } from 'zod';
 import { WorkspaceBffError, workspaceScanIdSchema } from './workspace-bff.ts';
@@ -21,6 +24,21 @@ export const workspacePathsBodySchema = z.strictObject({
 export const workspaceAiBodySchema = z.strictObject({
   projectId: z.string().min(1).max(256),
   request: aiSynthesizeApiRequestSchema,
+});
+
+export const workspaceTestsBodySchema = z.strictObject({
+  projectId: z.string().min(1).max(256),
+  request: listTestsRequestSchema,
+});
+
+export const workspaceTestTraceBodySchema = z.strictObject({
+  projectId: z.string().min(1).max(256),
+  request: getTestTraceRequestSchema,
+});
+
+export const workspaceSymbolTestsBodySchema = z.strictObject({
+  projectId: z.string().min(1).max(256),
+  request: findTestsForSymbolRequestSchema,
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -402,5 +420,71 @@ export async function synthesizeBackendProjectAi(
       'The AI synthesis response did not match the requested snapshot, symbol, or task.',
     );
   }
+  return { projectId, result: data };
+}
+
+export async function queryBackendProjectTests(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceTestsBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Test list query failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/tests',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/tests`,
+    'POST',
+    { body: request },
+  );
+  return { projectId, result: data };
+}
+
+export async function queryBackendProjectTestTrace(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceTestTraceBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Test trace query failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/test-trace',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/test-trace`,
+    'POST',
+    { body: request },
+  );
+  return { projectId, result: data };
+}
+
+export async function queryBackendSymbolTests(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceSymbolTestsBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Symbol test lookup failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/symbol-tests`,
+    'POST',
+    { body: request },
+  );
   return { projectId, result: data };
 }

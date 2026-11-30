@@ -57,7 +57,7 @@ export function useProjectionState({
     string | null
   >(null);
   const [activeView, setActiveView] = useState<
-    'source' | 'trace' | 'paths' | 'notes'
+    'source' | 'trace' | 'paths' | 'tests' | 'notes'
   >('source');
 
   const graphGeneration = useRef(0);

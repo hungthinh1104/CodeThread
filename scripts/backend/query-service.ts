@@ -1,14 +1,19 @@
 import { summarizeCoverage } from '@codethread/code-model';
 import { z } from 'zod';
 import {
+  findTestsForSymbolRequestSchema,
   getSourceEvidenceRequestSchema,
+  getTestTraceRequestSchema,
   graphNeighborsRequestSchema,
   findSymbolPathsRequestSchema,
   listSymbolsRequestSchema,
+  listTestsRequestSchema,
   parseGetSourceEvidenceResult,
+  parseGetTestTraceResult,
   parseGraphNeighborsResult,
   parseFindSymbolPathsResult,
   parseListSymbolsResult,
+  parseListTestsResult,
 } from '@codethread/contracts';
 import type {
   FindSymbolPathsResponse,
@@ -25,7 +30,8 @@ import { searchPublishedSymbols } from './symbol-search.ts';
 import { ServiceError } from './service.ts';
 import type { ScanService } from './service.ts';
 
-type ProjectQuery = 'neighbors' | 'paths' | 'evidence';
+type ProjectQuery =
+  'neighbors' | 'paths' | 'evidence' | 'tests' | 'test-trace' | 'symbol-tests';
 const MAX_HEAVY_QUERIES = 4;
 const symbolSearchParameters = z.strictObject({
   query: z.string().max(256).default(''),
@@ -206,7 +212,13 @@ export class BackendQueryService {
           ? graphNeighborsRequestSchema.parse(input)
           : kind === 'paths'
             ? findSymbolPathsRequestSchema.parse(input)
-            : getSourceEvidenceRequestSchema.parse(input);
+            : kind === 'tests'
+              ? listTestsRequestSchema.parse(input)
+              : kind === 'test-trace'
+                ? getTestTraceRequestSchema.parse(input)
+                : kind === 'symbol-tests'
+                  ? findTestsForSymbolRequestSchema.parse(input)
+                  : getSourceEvidenceRequestSchema.parse(input);
       if (request.snapshotId !== expectedSnapshotId)
         throw new ServiceError(
           409,
@@ -230,6 +242,30 @@ export class BackendQueryService {
       const paths = findSymbolPathsRequestSchema.parse(input);
       return validateServerResult(() =>
         parseFindSymbolPathsResult(paths, investigation.paths(paths)),
+      );
+    }
+    if (kind === 'tests') {
+      const testsRequest = listTestsRequestSchema.parse(input);
+      return validateServerResult(() =>
+        parseListTestsResult(
+          testsRequest,
+          investigation.listTests(testsRequest),
+        ),
+      );
+    }
+    if (kind === 'test-trace') {
+      const traceRequest = getTestTraceRequestSchema.parse(input);
+      return validateServerResult(() =>
+        parseGetTestTraceResult(
+          traceRequest,
+          investigation.getTestTrace(traceRequest),
+        ),
+      );
+    }
+    if (kind === 'symbol-tests') {
+      const symbolTestsRequest = findTestsForSymbolRequestSchema.parse(input);
+      return validateServerResult(() =>
+        investigation.findTestsForSymbol(symbolTestsRequest),
       );
     }
     const evidence = getSourceEvidenceRequestSchema.parse(input);

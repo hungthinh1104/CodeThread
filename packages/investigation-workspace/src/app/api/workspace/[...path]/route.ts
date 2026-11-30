@@ -8,6 +8,9 @@ import {
 } from '../../../../server/http.ts';
 import {
   queryBackendProjectPaths,
+  queryBackendProjectTestTrace,
+  queryBackendProjectTests,
+  queryBackendSymbolTests,
   synthesizeBackendProjectAi,
 } from '../../../../server/backend-client.ts';
 import {
@@ -76,6 +79,20 @@ export async function POST(
     if (path[0] === 'paths') {
       assertWorkspaceSession(sessionId, scan.data);
       return jsonResponse(await queryBackendProjectPaths(scan.data, payload));
+    }
+    if (path[0] === 'tests') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(await queryBackendProjectTests(scan.data, payload));
+    }
+    if (path[0] === 'test-trace') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(
+        await queryBackendProjectTestTrace(scan.data, payload),
+      );
+    }
+    if (path[0] === 'symbol-tests') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(await queryBackendSymbolTests(scan.data, payload));
     }
     if (path[0] === 'ai') {
       assertWorkspaceSession(sessionId, scan.data);

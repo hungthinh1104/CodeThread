@@ -9,6 +9,9 @@ import {
   sourceEvidenceSchema,
   sourceRangeSchema,
   symbolSchema,
+  testCaseSchema,
+  testCodeLinkSchema,
+  testStepSchema,
 } from '@codethread/code-model';
 import type {
   AnalysisFacts,
@@ -301,4 +304,59 @@ export function verifyFacts(
           (observation) => observation.status === status,
         ).length,
     );
+  if (
+    facts.tests !== undefined ||
+    facts.testSteps !== undefined ||
+    facts.testLinks !== undefined
+  ) {
+    const tests = facts.tests ?? [];
+    const steps = facts.testSteps ?? [];
+    const links = facts.testLinks ?? [];
+    unique(tests);
+    unique(steps);
+    unique(links);
+    const testMap = new Map(tests.map((item) => [item.id, item]));
+    const stepMap = new Map(steps.map((item) => [item.id, item]));
+    for (const test of tests) {
+      testCaseSchema.parse(test);
+      const file = files.get(test.fileId);
+      const decl = evidence.get(test.declarationEvidenceId);
+      requireFact(
+        file &&
+          decl &&
+          test.snapshotId === snapshot &&
+          test.filePath === file.path &&
+          decl.fileId === file.id &&
+          sameRange(test.range, decl.range),
+      );
+    }
+    for (const step of steps) {
+      testStepSchema.parse(step);
+      requireFact(
+        step.snapshotId === snapshot &&
+          testMap.has(step.testId) &&
+          (step.parentStepId === null || stepMap.has(step.parentStepId)) &&
+          evidence.has(step.sourceEvidenceId) &&
+          step.evidenceIds.every((id) => evidence.has(id)),
+      );
+    }
+    for (const link of links) {
+      testCodeLinkSchema.parse(link);
+      const step = stepMap.get(link.stepId);
+      requireFact(
+        step &&
+          link.snapshotId === snapshot &&
+          link.testId === step.testId &&
+          evidence.has(link.siteEvidenceId) &&
+          link.resolution.evidenceIds.every((id) => evidence.has(id)),
+      );
+      if (link.resolution.status === 'exact') {
+        requireFact(symbols.has(link.resolution.targetId));
+      } else {
+        requireFact(
+          link.resolution.diagnosticIds.every((id) => diagnostics.has(id)),
+        );
+      }
+    }
+  }
 }

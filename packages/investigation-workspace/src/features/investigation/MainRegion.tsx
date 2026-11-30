@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { NotesPanel } from './NotesPanel.tsx';
 import { PathsPanel } from './PathsPanel.tsx';
 import { SourcePanel } from './SourcePanel.tsx';
+import { TestsPanel } from './TestsPanel.tsx';
 import { TracePanel } from './TracePanel.tsx';
 import type { AiNotesError } from './useAiNotes.ts';
 import type {
@@ -26,14 +27,16 @@ export type MainModel = {
   graphLoading: boolean;
   graphError: string | null;
   session: SessionProjection | null;
-  activeView: 'source' | 'trace' | 'paths' | 'notes';
+  activeView: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
   selectedRelationId: string | null;
   contextCandidates: FollowContextProjection['candidates'];
   contextSearchLoading: boolean;
   contextSearchMessage: string | null;
-  onViewChange: (view: 'source' | 'trace' | 'paths' | 'notes') => void;
+  onViewChange: (
+    view: 'source' | 'trace' | 'paths' | 'tests' | 'notes',
+  ) => void;
   onRelationKindsChange: (value: ('calls' | 'references')[]) => void;
   onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') => void;
   onSelectEvidence: (
@@ -105,10 +108,11 @@ export function MainRegion({ inert, headingRef, model }: Props) {
           onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
-            const order: readonly ('source' | 'trace' | 'paths' | 'notes')[] =
-              model.ai.aiStatus.enabled
-                ? ['source', 'trace', 'paths', 'notes']
-                : ['source', 'trace', 'paths'];
+            const order: readonly (
+              'source' | 'trace' | 'paths' | 'tests' | 'notes'
+            )[] = model.ai.aiStatus.enabled
+              ? ['source', 'trace', 'paths', 'tests', 'notes']
+              : ['source', 'trace', 'paths', 'tests'];
             const currentIndex = order.indexOf(model.activeView);
             const nextIndex =
               event.key === 'ArrowRight'
@@ -151,6 +155,17 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onClick={() => model.onViewChange('paths')}
           >
             Paths
+          </button>
+          <button
+            id="tests-tab"
+            type="button"
+            role="tab"
+            aria-selected={model.activeView === 'tests'}
+            aria-controls="tests-panel"
+            tabIndex={model.activeView === 'tests' ? 0 : -1}
+            onClick={() => model.onViewChange('tests')}
+          >
+            Tests
           </button>
           {model.ai.aiStatus.enabled ? (
             <button
@@ -211,6 +226,14 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onFollowSymbol={model.onFollowSymbol}
             aiEnabled={model.ai.aiStatus.enabled}
             onExplainPath={model.ai.onExplainPath}
+          />
+
+          <TestsPanel
+            hidden={model.activeView !== 'tests'}
+            scope={model.scope}
+            selected={root}
+            onSelectEvidence={model.onSelectEvidence}
+            onFollowSymbol={model.onFollowSymbol}
           />
 
           <NotesPanel
