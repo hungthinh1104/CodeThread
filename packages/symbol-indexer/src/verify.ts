@@ -201,7 +201,7 @@ export function verifyFacts(
       requireFact(
         target &&
           (relation.kind === 'calls'
-            ? target.kind === 'function'
+            ? target.kind === 'function' || target.kind === 'method'
             : target.kind === 'method') &&
           relation.resolution.evidenceIds.includes(
             target.declarationEvidenceId,
