@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   aiSynthesizeApiRequestSchema,
   backendApiErrorResponseSchema,
@@ -39,6 +40,19 @@ export const workspaceTestTraceBodySchema = z.strictObject({
 export const workspaceSymbolTestsBodySchema = z.strictObject({
   projectId: z.string().min(1).max(256),
   request: findTestsForSymbolRequestSchema,
+});
+
+export const workspaceFileContentBodySchema = z.strictObject({
+  projectId: z.string().min(1).max(256),
+  path: z.string().min(1).max(1024),
+});
+
+const registerRepositoryBodySchema = z.strictObject({
+  locator: z.string().trim().min(1).max(4096),
+});
+
+const queueScanBodySchema = z.strictObject({
+  revision: z.string().trim().min(1).max(1024).default('HEAD'),
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -487,4 +501,85 @@ export async function queryBackendSymbolTests(
     { body: request },
   );
   return { projectId, result: data };
+}
+
+export async function readBackendProjectFileContent(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceFileContentBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'File content query failed contract validation.',
+    );
+  const { projectId, path } = parsed.data;
+  const { data } = await callBackend(
+    'GET /v1/scans/:id/projects/:projectId/files/content',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/files/content?path=${encodeURIComponent(path)}`,
+    'GET',
+  );
+  return { projectId, file: data };
+}
+
+export async function registerBackendRepository(rawBody: unknown) {
+  const parsed = registerRepositoryBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Repository path is required.',
+    );
+  const { data } = await callBackend(
+    'POST /v1/repositories',
+    '/v1/repositories',
+    'POST',
+    { body: { locator: parsed.data.locator } },
+  );
+  return {
+    repository: {
+      id: data.id,
+      label: sanitizeRepositoryLabel(data.locator),
+      activeScanId: null,
+      generation: '0',
+    },
+  };
+}
+
+export async function queueBackendRepositoryScan(
+  repositoryId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(repositoryId, 'repository identity');
+  const parsed = queueScanBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'A valid Git revision selector is required.',
+    );
+  const { data } = await callBackend(
+    'POST /v1/repositories/:id/scans',
+    `/v1/repositories/${id}/scans`,
+    'POST',
+    {
+      body: {
+        revision: parsed.data.revision,
+        idempotencyKey: `ws-${randomUUID()}`,
+      },
+    },
+  );
+  return { scan: data };
+}
+
+export async function cancelBackendScan(scanId: string) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/cancel',
+    `/v1/scans/${id}/cancel`,
+    'POST',
+  );
+  return { scan: data };
 }

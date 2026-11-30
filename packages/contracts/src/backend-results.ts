@@ -1,4 +1,8 @@
-import { idSchema } from '@codethread/code-model';
+import {
+  hashSchema,
+  idSchema,
+  snapshotPathSchema,
+} from '@codethread/code-model';
 import { z } from 'zod';
 import { aiStatusResponseSchema } from './ai-api.js';
 import { aiSynthesisResponseSchema } from './ai-queries.js';
@@ -125,6 +129,17 @@ const cancelSchema = z.strictObject({
   id: idSchema,
   state: z.literal('cancelled'),
 });
+export const backendFileContentResponseSchema = z.strictObject({
+  snapshotId: idSchema,
+  filePath: snapshotPathSchema,
+  contentHash: hashSchema,
+  byteLength: z.number().int().min(0).max(262144),
+  lineCount: z.number().int().min(1),
+  text: z.string(),
+});
+export type BackendFileContentResponse = z.infer<
+  typeof backendFileContentResponseSchema
+>;
 
 export const backendApiResponseSchemas = {
   'GET /v1/health': healthResponseSchema,
@@ -139,6 +154,8 @@ export const backendApiResponseSchemas = {
   'GET /v1/scans/:id/projects': z.array(projectSchema).max(32),
   'GET /v1/scans/:id/files': filesSchema,
   'GET /v1/scans/:id/projects/:projectId/symbols': listSymbolsResponseSchema,
+  'GET /v1/scans/:id/projects/:projectId/files/content':
+    backendFileContentResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/neighbors':
     graphNeighborsResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/paths': findSymbolPathsResponseSchema,

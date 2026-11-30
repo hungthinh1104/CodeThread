@@ -131,3 +131,76 @@ export function readScanFiles(
     `/api/scans/${encodeURIComponent(scanId)}/files?offset=${offset}`,
   );
 }
+
+async function requestMutationJson<T>(
+  input: string,
+  body?: unknown,
+): Promise<T> {
+  let response: Response;
+  try {
+    const init: RequestInit = {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+    };
+    if (body !== undefined) {
+      init.headers = { 'content-type': 'application/json' };
+      init.body = JSON.stringify(body);
+    }
+    response = await fetch(input, init);
+  } catch {
+    throw new ApiFailure(0, {
+      error: {
+        code: 'WORKSPACE_UNAVAILABLE',
+        message: 'The local workspace is unavailable.',
+      },
+    });
+  }
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    throw new ApiFailure(response.status, undefined);
+  }
+  if (!response.ok) {
+    const errBody =
+      typeof value === 'object' &&
+      value !== null &&
+      'error' in value &&
+      typeof value.error === 'object' &&
+      value.error !== null &&
+      'code' in value.error &&
+      'message' in value.error
+        ? (value as ApiErrorBody)
+        : undefined;
+    throw new ApiFailure(response.status, errBody);
+  }
+  return value as T;
+}
+
+export function registerAdminRepository(
+  locator: string,
+): Promise<{ repository: RepositoryItem }> {
+  return requestMutationJson<{ repository: RepositoryItem }>(
+    '/api/repositories',
+    { locator },
+  );
+}
+
+export function queueRepositoryScan(
+  repositoryId: string,
+  revision: string,
+): Promise<{
+  scan: { id: string; repositoryId: string; state: ScanState; reused: boolean };
+}> {
+  return requestMutationJson(
+    `/api/repositories/${encodeURIComponent(repositoryId)}/scans`,
+    { revision },
+  );
+}
+
+export function cancelAdminScan(
+  scanId: string,
+): Promise<{ scan: { id: string; state: 'cancelled' } }> {
+  return requestMutationJson(`/api/scans/${encodeURIComponent(scanId)}/cancel`);
+}

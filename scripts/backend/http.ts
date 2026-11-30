@@ -172,6 +172,19 @@ export function makeApi(
         });
         responseRoute = 'GET /v1/scans/:id/projects/:projectId/symbols';
       } else if (
+        is('GET', 'v1', 'scans', '*', 'projects', '*', 'files', 'content')
+      ) {
+        assertQueryParameters(url, ['path']);
+        const filePath = url.searchParams.get('path');
+        if (!filePath)
+          throw new ServiceError(
+            400,
+            'INVALID_REQUEST',
+            'Query parameter path is required',
+          );
+        result = await queries.fileContent(uuid.parse(p[2]), p[4]!, filePath);
+        responseRoute = 'GET /v1/scans/:id/projects/:projectId/files/content';
+      } else if (
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'neighbors') ||
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'paths') ||
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'evidence') ||

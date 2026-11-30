@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import {
+  cancelAdminScan,
   readScanDetail,
   readScanFiles,
   readScanProjects,
@@ -44,6 +45,8 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const [scan, setScan] = useState<ScanRecord | null>(null);
   const [scanLoading, setScanLoading] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [cancelPending, setCancelPending] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [pollPaused, setPollPaused] = useState(false);
   const [pollEpoch, setPollEpoch] = useState(0);
 
@@ -124,6 +127,19 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
     setPollPaused(false);
     setPollEpoch((value) => value + 1);
     void fetchScan(false);
+  }
+
+  async function handleCancelScan() {
+    setCancelPending(true);
+    setCancelError(null);
+    try {
+      await cancelAdminScan(scanId);
+      await fetchScan(false);
+    } catch (error) {
+      setCancelError(errorMessage(error));
+    } finally {
+      setCancelPending(false);
+    }
   }
 
   useEffect(() => {
@@ -260,6 +276,16 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
             >
               Refresh
             </button>
+            {isActiveState ? (
+              <button
+                className="btn-subtle"
+                type="button"
+                disabled={cancelPending}
+                onClick={() => void handleCancelScan()}
+              >
+                {cancelPending ? 'Cancelling…' : 'Cancel scan'}
+              </button>
+            ) : null}
             {scan?.state === 'succeeded' ? (
               <Link
                 className="btn-link btn-primary"
@@ -291,6 +317,11 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   Retry status check
                 </button>
               </div>
+            ) : null}
+            {cancelError ? (
+              <p className="notice error" role="alert">
+                {cancelError}
+              </p>
             ) : null}
             {scan ? (
               <>

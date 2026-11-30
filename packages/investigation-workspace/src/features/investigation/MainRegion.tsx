@@ -187,6 +187,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
         <div className="main-content">
           <SourcePanel
             hidden={model.activeView !== 'source'}
+            scope={model.scope}
             root={root}
             evidence={model.evidence}
             evidenceLoading={model.evidenceLoading}

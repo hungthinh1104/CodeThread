@@ -1247,6 +1247,10 @@ pre {
   align-items: baseline;
 }
 
+.code-line.is-highlighted {
+  background: var(--ct-accent-soft, rgba(196, 152, 86, 0.16));
+}
+
 .code-gutter {
   color: var(--ct-gutter-ink);
   text-align: right;

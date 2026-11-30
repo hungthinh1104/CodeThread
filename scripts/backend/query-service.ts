@@ -1,4 +1,5 @@
-import { summarizeCoverage } from '@codethread/code-model';
+import { createHash } from 'node:crypto';
+import { snapshotPathSchema, summarizeCoverage } from '@codethread/code-model';
 import { z } from 'zod';
 import {
   findTestsForSymbolRequestSchema,
@@ -173,6 +174,68 @@ export class BackendQueryService {
         }),
       );
     });
+  }
+
+  async fileContent(jobId: string, projectId: string, rawPath: unknown) {
+    if (this.activeHeavyQueries >= MAX_HEAVY_QUERIES)
+      throw new ServiceError(
+        429,
+        'QUERY_CAPACITY_EXCEEDED',
+        'Too many symbol, graph or evidence queries are active; retry shortly.',
+      );
+    const filePath = snapshotPathSchema.parse(rawPath);
+    this.activeHeavyQueries++;
+    try {
+      return await withScanRead(this.db, jobId, async (db) => {
+        const snapshotId = await this.scans.publishedSnapshot(
+          jobId,
+          projectId,
+          db,
+        );
+        await protectSnapshotRead(db, snapshotId);
+        const rows = await db`
+          SELECT f.path, f.content_hash, f.byte_length, o.bytes
+          FROM codethread.snapshot_file f
+          JOIN codethread.source_object o ON o.sha256 = f.content_hash
+          WHERE f.snapshot_id = ${snapshotId} AND f.path = ${filePath}
+          LIMIT 1`;
+        const row = rows[0];
+        if (!row)
+          throw new ServiceError(
+            404,
+            'NOT_FOUND',
+            'Snapshot source file not found',
+          );
+        const bytes = Buffer.from(row.bytes as Uint8Array);
+        if (bytes.byteLength > 262144)
+          throw new ServiceError(
+            413,
+            'FILE_TOO_LARGE',
+            'Source file exceeds the 256 KiB full-file viewer limit.',
+          );
+        const contentHash = String(row.content_hash);
+        const actualHash = createHash('sha256').update(bytes).digest('hex');
+        if (actualHash !== contentHash)
+          throw new Error('Stored source object hash mismatch');
+        const text = new TextDecoder('utf-8', {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
+        const lineCount = text.length
+          ? text.replace(/\r\n/g, '\n').split('\n').length
+          : 1;
+        return {
+          snapshotId,
+          filePath: String(row.path),
+          contentHash,
+          byteLength: bytes.byteLength,
+          lineCount,
+          text,
+        };
+      });
+    } finally {
+      this.activeHeavyQueries--;
+    }
   }
 
   async project(

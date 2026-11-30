@@ -11,6 +11,7 @@ import {
   queryBackendProjectTestTrace,
   queryBackendProjectTests,
   queryBackendSymbolTests,
+  readBackendProjectFileContent,
   synthesizeBackendProjectAi,
 } from '../../../../server/backend-client.ts';
 import {
@@ -93,6 +94,12 @@ export async function POST(
     if (path[0] === 'symbol-tests') {
       assertWorkspaceSession(sessionId, scan.data);
       return jsonResponse(await queryBackendSymbolTests(scan.data, payload));
+    }
+    if (path[0] === 'file-content') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(
+        await readBackendProjectFileContent(scan.data, payload),
+      );
     }
     if (path[0] === 'ai') {
       assertWorkspaceSession(sessionId, scan.data);

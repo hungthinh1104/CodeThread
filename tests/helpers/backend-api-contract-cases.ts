@@ -913,6 +913,33 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
         );
       },
     },
+    {
+      route: 'GET /v1/scans/:id/projects/:projectId/files/content',
+      positive: async () => {
+        const body = await success(
+          'GET /v1/scans/:id/projects/:projectId/files/content',
+          `${projectPath()}/files/content?path=${encodeURIComponent('index.ts')}`,
+        );
+        expect(body).toMatchObject({
+          snapshotId: ctx().snapshotId,
+          filePath: 'index.ts',
+        });
+        expect(body.text).toBe(source);
+      },
+      negative: async () => {
+        await failure(`${projectPath()}/files/content`, 400, 'INVALID_REQUEST');
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('../escape.ts')}`,
+          400,
+          'INVALID_REQUEST',
+        );
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('missing.ts')}`,
+          404,
+          'NOT_FOUND',
+        );
+      },
+    },
   ];
 
   return backendApiContractCases;

@@ -5,8 +5,10 @@ import { errorMessage } from '../investigation/scoped-api.ts';
 import type { RepositoryItem } from '../investigation/types.ts';
 import {
   listAdminRepositories,
+  queueRepositoryScan,
   readHealth,
   readRepositoryScans,
+  registerAdminRepository,
   type HealthStatus,
   type ScanRecord,
 } from '../shared/admin-api.ts';
@@ -26,6 +28,13 @@ export function RepositoriesScreen() {
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [scansLoading, setScansLoading] = useState(false);
   const [scansError, setScansError] = useState<string | null>(null);
+
+  const [locatorInput, setLocatorInput] = useState('');
+  const [registerPending, setRegisterPending] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const [scanPending, setScanPending] = useState(false);
+  const [scanSubmitError, setScanSubmitError] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
 
   const listGeneration = useRef(0);
   const scanListGeneration = useRef(0);
@@ -92,6 +101,39 @@ export function RepositoriesScreen() {
 
   const selectedRepo = repositories.find((item) => item.id === selectedRepoId);
 
+  async function handleRegisterRepository(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = locatorInput.trim();
+    if (!trimmed) return;
+    setRegisterPending(true);
+    setRegisterError(null);
+    try {
+      const { repository } = await registerAdminRepository(trimmed);
+      setLocatorInput('');
+      setSelectedRepoId(repository.id);
+      await refreshAll();
+    } catch (error) {
+      setRegisterError(errorMessage(error));
+    } finally {
+      setRegisterPending(false);
+    }
+  }
+
+  async function handleQueueScan(repoId: string, revision: string) {
+    setScanPending(true);
+    setScanSubmitError(null);
+    setScanNotice(null);
+    try {
+      const { scan } = await queueRepositoryScan(repoId, revision);
+      setScanNotice(`Queued scan ${scan.id} (${scan.state})`);
+      await loadScans(repoId);
+    } catch (error) {
+      setScanSubmitError(errorMessage(error));
+    } finally {
+      setScanPending(false);
+    }
+  }
+
   return (
     <div className="page-shell admin-shell">
       <AppHeader
@@ -119,6 +161,38 @@ export function RepositoriesScreen() {
           <div className="pane-body">
             <h3>Service status</h3>
             <HealthSummary health={health} error={healthError} />
+
+            <section
+              className="explorer-section"
+              aria-labelledby="register-repo-heading"
+            >
+              <h3 id="register-repo-heading">Register local repository</h3>
+              <form onSubmit={(event) => void handleRegisterRepository(event)}>
+                <label className="small muted" htmlFor="repo-locator-input">
+                  Local path beneath allowed root
+                </label>
+                <input
+                  id="repo-locator-input"
+                  type="text"
+                  placeholder="/path/to/local/repo"
+                  value={locatorInput}
+                  onChange={(event) => setLocatorInput(event.target.value)}
+                  disabled={registerPending}
+                />
+                <button
+                  className="btn-primary"
+                  type="submit"
+                  disabled={registerPending || !locatorInput.trim()}
+                >
+                  {registerPending ? 'Registering…' : 'Register repository'}
+                </button>
+              </form>
+              {registerError ? (
+                <p className="notice error" role="alert">
+                  {registerError}
+                </p>
+              ) : null}
+            </section>
 
             <section
               className="explorer-section"
@@ -177,12 +251,18 @@ export function RepositoriesScreen() {
           scans={scans}
           scansLoading={scansLoading}
           scansError={scansError}
+          scanPending={scanPending}
+          scanSubmitError={scanSubmitError}
+          scanNotice={scanNotice}
+          onQueueScan={(repoId, revision) =>
+            void handleQueueScan(repoId, revision)
+          }
           onReloadScans={(repoId) => void loadScans(repoId)}
         />
       </div>
 
       <AppStatusBar
-        summary="Read-only repository and scan inventory"
+        summary="Local repository intake and scan management"
         theme={theme}
         onThemeChange={setTheme}
       />

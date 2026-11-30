@@ -1,12 +1,18 @@
+import { useEffect, useRef, useState } from 'react';
+import type { BackendFileContentResponse } from '@codethread/contracts';
+import { readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
+import { errorMessage } from './scoped-api.ts';
 import type {
   CodeSymbol,
   EvidenceProjection,
   FollowContextProjection,
+  Scope,
 } from './types.ts';
 
 type Props = {
   hidden: boolean;
+  scope: Scope | null;
   root: CodeSymbol | null;
   evidence: EvidenceProjection['items'][number] | null;
   evidenceLoading: boolean;
@@ -27,7 +33,15 @@ type Props = {
 };
 
 export function SourcePanel(props: Props) {
-  const { root, evidence } = props;
+  const { root, evidence, scope } = props;
+  const [sourceMode, setSourceMode] = useState<'excerpt' | 'full'>('excerpt');
+  const [fullFile, setFullFile] = useState<BackendFileContentResponse | null>(
+    null,
+  );
+  const [fullFileLoading, setFullFileLoading] = useState(false);
+  const [fullFileError, setFullFileError] = useState<string | null>(null);
+  const fileRequestGen = useRef(0);
+
   const declaration =
     root &&
     evidence &&
@@ -37,6 +51,42 @@ export function SourcePanel(props: Props) {
       : evidence.evidenceId === root.declarationEvidenceId)
       ? evidence
       : null;
+
+  useEffect(() => {
+    setSourceMode('excerpt');
+    setFullFile(null);
+    setFullFileError(null);
+    setFullFileLoading(false);
+    ++fileRequestGen.current;
+  }, [root?.id, scope?.snapshotId]);
+
+  async function openFullFile() {
+    if (!scope || !root) return;
+    setSourceMode('full');
+    if (
+      fullFile &&
+      fullFile.snapshotId === scope.snapshotId &&
+      fullFile.filePath === root.filePath
+    )
+      return;
+    const gen = ++fileRequestGen.current;
+    setFullFileLoading(true);
+    setFullFileError(null);
+    try {
+      const response = await readViewer<{
+        projectId: string;
+        file: BackendFileContentResponse;
+      }>(scope.scanId, 'file-content', {
+        projectId: scope.projectId,
+        path: root.filePath,
+      });
+      if (gen === fileRequestGen.current) setFullFile(response.file);
+    } catch (error) {
+      if (gen === fileRequestGen.current) setFullFileError(errorMessage(error));
+    } finally {
+      if (gen === fileRequestGen.current) setFullFileLoading(false);
+    }
+  }
 
   return (
     <section
@@ -73,38 +123,97 @@ export function SourcePanel(props: Props) {
         <div className="source-excerpt code-frame">
           <div className="code-frame-header">
             <div className="code-frame-title">
-              <h3>Verified declaration excerpt</h3>
+              <h3>
+                {sourceMode === 'full'
+                  ? 'Verified full source file'
+                  : 'Verified declaration excerpt'}
+              </h3>
               <code className="code-frame-path">
                 {declaration.filePath}:{declaration.evidence.range.start.line}
               </code>
             </div>
-            <button
-              id="inspect-declaration-evidence"
-              className="btn-subtle"
-              type="button"
-              onClick={(event) =>
-                props.onSelectEvidence(
-                  root.declarationEvidenceId,
-                  event.currentTarget,
-                )
-              }
-            >
-              Inspect evidence
-            </button>
+            <div className="row-actions">
+              <button
+                type="button"
+                className={
+                  sourceMode === 'excerpt' ? 'btn-primary' : 'btn-subtle'
+                }
+                aria-pressed={sourceMode === 'excerpt'}
+                onClick={() => setSourceMode('excerpt')}
+              >
+                Excerpt
+              </button>
+              <button
+                type="button"
+                className={sourceMode === 'full' ? 'btn-primary' : 'btn-subtle'}
+                aria-pressed={sourceMode === 'full'}
+                disabled={!scope}
+                onClick={() => void openFullFile()}
+              >
+                Full file
+              </button>
+              <button
+                id="inspect-declaration-evidence"
+                className="btn-subtle"
+                type="button"
+                onClick={(event) =>
+                  props.onSelectEvidence(
+                    root.declarationEvidenceId,
+                    event.currentTarget,
+                  )
+                }
+              >
+                Inspect evidence
+              </button>
+            </div>
           </div>
-          <CodeExcerpt
-            text={declaration.text}
-            startLine={declaration.evidence.range.start.line}
-          />
-          <div className="code-frame-footer">
-            <code className="hash">
-              SHA-256 {declaration.evidence.contentHash}
-            </code>
-            <span className="caption">
-              Exact verified excerpt from snapshot {root.snapshotId}; not the
-              complete file.
-            </span>
-          </div>
+          {sourceMode === 'full' ? (
+            fullFileLoading ? (
+              <p className="status-line" role="status">
+                Loading verified full source file…
+              </p>
+            ) : fullFileError ? (
+              <div className="notice error" role="alert">
+                <span>{fullFileError}</span>
+                <button type="button" onClick={() => void openFullFile()}>
+                  Retry file
+                </button>
+              </div>
+            ) : fullFile ? (
+              <>
+                <CodeExcerpt
+                  text={fullFile.text}
+                  startLine={1}
+                  highlightStartLine={declaration.evidence.range.start.line}
+                  highlightEndLine={declaration.evidence.range.end.line}
+                />
+                <div className="code-frame-footer">
+                  <code className="hash">SHA-256 {fullFile.contentHash}</code>
+                  <span className="caption">
+                    Complete verified file ({fullFile.lineCount} lines,{' '}
+                    {fullFile.byteLength} bytes) from snapshot {root.snapshotId}
+                    .
+                  </span>
+                </div>
+              </>
+            ) : null
+          ) : (
+            <>
+              <CodeExcerpt
+                text={declaration.text}
+                startLine={declaration.evidence.range.start.line}
+              />
+              <div className="code-frame-footer">
+                <code className="hash">
+                  SHA-256 {declaration.evidence.contentHash}
+                </code>
+                <span className="caption">
+                  Exact verified excerpt from snapshot {root.snapshotId}; switch
+                  to Full file to view the complete committed source.
+                </span>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
       {root && declaration?.status === 'unavailable' ? (
