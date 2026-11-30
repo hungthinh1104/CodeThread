@@ -1,5 +1,6 @@
 import type {
   AnalysisInput,
+  AnalysisSnapshot,
   PreparedFile,
   ProjectDiagnostic,
 } from './analysis-types.js';
@@ -33,6 +34,21 @@ export interface RepositoryProjectPlan {
   inferredFiles: number;
   contextComplete: boolean;
 }
+export interface ProjectAnalysisSessionInput extends ProjectEnvironment {
+  repositoryId: string;
+  plan?: RepositoryProjectPlan;
+  heapLimitMiB?: number;
+}
+export interface ProjectAnalysisSession {
+  readonly plan: RepositoryProjectPlan;
+  readonly repositoryId: string;
+  analyzeContext(
+    context: RepositoryProject,
+    deadlineAt: number,
+    signal?: AbortSignal,
+  ): Promise<AnalysisSnapshot>;
+  close(): void;
+}
 export interface ProjectAnalysisInput extends ProjectEnvironment {
   repositoryId: string;
   configPath: string | null;
@@ -40,6 +56,8 @@ export interface ProjectAnalysisInput extends ProjectEnvironment {
   rootPaths?: readonly string[];
   deadlineMs?: number;
   heapLimitMiB?: number;
+  /** Optional reusable worker session created by createProjectAnalysisSession. */
+  session?: ProjectAnalysisSession;
 }
 export interface ProjectWorkerContext {
   configPath: string | null;

@@ -56,22 +56,34 @@ export function extractFacts(
     callCount = 0,
     referenceCandidateCount = 0,
     decoratorCount = 0;
+  const candidateWrittenNames = new Set<string>();
   for (const file of sourceFiles) {
     const stack: ts.Node[] = [file];
     while (stack.length) {
       const node = stack.pop()!;
-      if (
-        ((ts.isFunctionDeclaration(node) && node.name && node.body) ||
-          (ts.isMethodDeclaration(node) &&
-            ts.isIdentifier(node.name) &&
-            node.body)) &&
+      if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+        candidateWrittenNames.add(node.name.text);
+        if (++declarationCount > limits.maxDeclarations)
+          return {
+            ok: false,
+            code: 'RESOURCE_LIMIT',
+            message: 'Declaration limit exceeded',
+          };
+      } else if (
+        ts.isMethodDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.body &&
         ++declarationCount > limits.maxDeclarations
-      )
+      ) {
         return {
           ok: false,
           code: 'RESOURCE_LIMIT',
           message: 'Declaration limit exceeded',
         };
+      }
+      if (ts.isImportSpecifier(node)) {
+        candidateWrittenNames.add(node.name.text);
+      }
       if (ts.isCallExpression(node) && ++callCount > limits.maxCallSites)
         return {
           ok: false,
@@ -103,12 +115,18 @@ export function extractFacts(
       });
     }
   }
-  const positions = new Map(
-    sourceFiles.map((file) => [
-      file.fileName,
-      createSourcePositionIndex(file.text),
-    ]),
-  );
+  const positions = new Map<
+    string,
+    ReturnType<typeof createSourcePositionIndex>
+  >();
+  function getPositions(file: ts.SourceFile) {
+    let index = positions.get(file.fileName);
+    if (!index) {
+      index = createSourcePositionIndex(file.text);
+      positions.set(file.fileName, index);
+    }
+    return index;
+  }
   const symbols: CodeSymbol[] = [],
     relations: CodeRelation[] = [],
     evidenceRefs: SourceEvidence[] = [],
@@ -120,12 +138,12 @@ export function extractFacts(
   const errors = new Map<string, { starts: number[]; maxEnds: number[] }>();
   for (const file of semanticDiagnosticFiles) {
     const source = files.get(file.fileName)!;
-    const index = positions.get(file.fileName)!;
+    const semanticDiagnostics = program.getSemanticDiagnostics(file);
+    let index: ReturnType<typeof createSourcePositionIndex> | undefined;
     const ranges: { start: number; end: number }[] = [];
-    for (const [ordinal, diagnostic] of program
-      .getSemanticDiagnostics(file)
-      .entries()) {
+    for (const [ordinal, diagnostic] of semanticDiagnostics.entries()) {
       if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
+      index ??= getPositions(file);
       const start = Math.min(
         file.text.length,
         Math.max(0, diagnostic.start ?? 0),
@@ -213,6 +231,7 @@ export function extractFacts(
   const written = new Set<ts.Symbol>();
   function markWritten(node: ts.Node): void {
     if (ts.isIdentifier(node)) {
+      if (!candidateWrittenNames.has(node.text)) return;
       const symbol = checker.getSymbolAtLocation(node);
       if (symbol) {
         written.add(symbol);
@@ -234,33 +253,36 @@ export function extractFacts(
       node.properties.forEach(markWritten);
     else if (ts.isPropertyAssignment(node)) markWritten(node.initializer);
     else if (ts.isShorthandPropertyAssignment(node)) {
+      if (!candidateWrittenNames.has(node.name.text)) return;
       const symbol = checker.getShorthandAssignmentValueSymbol(node);
       if (symbol) written.add(symbol);
     }
   }
-  for (const file of sourceFiles) {
-    function visitWrites(node: ts.Node): void {
-      if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-      )
-        markWritten(node.left);
-      if (
-        (ts.isPrefixUnaryExpression(node) ||
-          ts.isPostfixUnaryExpression(node)) &&
-        (node.operator === ts.SyntaxKind.PlusPlusToken ||
-          node.operator === ts.SyntaxKind.MinusMinusToken)
-      )
-        markWritten(node.operand);
-      if (
-        (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
-        !ts.isVariableDeclarationList(node.initializer)
-      )
-        markWritten(node.initializer);
-      ts.forEachChild(node, visitWrites);
+  if (candidateWrittenNames.size > 0) {
+    for (const file of sourceFiles) {
+      function visitWrites(node: ts.Node): void {
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+          node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        )
+          markWritten(node.left);
+        if (
+          (ts.isPrefixUnaryExpression(node) ||
+            ts.isPostfixUnaryExpression(node)) &&
+          (node.operator === ts.SyntaxKind.PlusPlusToken ||
+            node.operator === ts.SyntaxKind.MinusMinusToken)
+        )
+          markWritten(node.operand);
+        if (
+          (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+          !ts.isVariableDeclarationList(node.initializer)
+        )
+          markWritten(node.initializer);
+        ts.forEachChild(node, visitWrites);
+      }
+      visitWrites(file);
     }
-    visitWrites(file);
   }
   function evidence(
     file: ts.SourceFile,
@@ -271,7 +293,7 @@ export function extractFacts(
     const id = identity('evidence', [base.snapshotId, owner.id, start, end]);
     const existing = evidences.get(id);
     if (existing) return existing;
-    const index = positions.get(file.fileName)!;
+    const index = getPositions(file);
     const value: SourceEvidence = {
       snapshotId: base.snapshotId,
       id,
