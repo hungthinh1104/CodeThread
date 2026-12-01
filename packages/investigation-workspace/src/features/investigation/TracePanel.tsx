@@ -114,7 +114,14 @@ export function TracePanel(props: Props) {
           </div>
           <details>
             <summary>Applied query limits</summary>
-            <pre>{JSON.stringify(graph.meta.appliedLimits, null, 2)}</pre>
+            <dl className="limits-list">
+              {Object.entries(graph.meta.appliedLimits).map(([key, value]) => (
+                <div key={key} className="limits-row">
+                  <dt>{key}</dt>
+                  <dd>{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
           </details>
         </div>
       ) : null}

@@ -104,6 +104,26 @@ export function SourcePanel(props: Props) {
             excerpt, static <code>CALLS</code> and <code>REFERENCES</code>, and
             paths within the pinned snapshot.
           </p>
+          <ol className="empty-state-steps">
+            <li>
+              Pick a <strong>repository</strong> and a{' '}
+              <strong>project context</strong> in Explorer.
+            </li>
+            <li>
+              Search a function or method name, then select it as the root of
+              your investigation.
+            </li>
+            <li>
+              Read the declaration here, then use <strong>Trace</strong> (who it
+              calls and who calls it), <strong>Paths</strong> (how it reaches
+              another symbol) and <strong>Tests</strong> (which static tests
+              touch it).
+            </li>
+            <li>
+              Select any relationship to verify its exact source in the Evidence
+              dock. Anything the analyzer cannot prove stays <em>unknown</em>.
+            </li>
+          </ol>
         </div>
       ) : null}
       {root && props.evidenceLoading ? (

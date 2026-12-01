@@ -107,7 +107,7 @@ export function ExplorerRegion({
         <section className="explorer-section" aria-labelledby="search-heading">
           <div className="search-header-row">
             <h3 id="search-heading">Find a symbol</h3>
-            <label className="sr-only" htmlFor="search-mode">
+            <label className="scope-inline-label" htmlFor="search-mode">
               Search scope
             </label>
             <select

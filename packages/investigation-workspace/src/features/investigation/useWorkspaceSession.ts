@@ -194,11 +194,26 @@ export function useWorkspaceSession(input: SessionInput) {
       const ready = result.items.filter(
         (item) => item.status === 'ready' && item.snapshotId !== null,
       );
+      // Prefer the shallowest config (the repository root) so nested
+      // example/sub-projects do not make a fresh workspace look empty.
+      const depthOf = (label: string) => label.split('/').length;
+      const shallowest = ready.reduce<(typeof ready)[number] | undefined>(
+        (best, item) =>
+          !best || depthOf(item.label) < depthOf(best.label) ? item : best,
+        undefined,
+      );
+      const backendInitial = ready.find(
+        (item) => item.id === result.initialProjectId,
+      );
       const initial =
         (preferredProjectId
           ? ready.find((item) => item.id === preferredProjectId)
           : undefined) ??
-        ready.find((item) => item.id === result.initialProjectId) ??
+        (backendInitial &&
+        shallowest &&
+        depthOf(backendInitial.label) <= depthOf(shallowest.label)
+          ? backendInitial
+          : shallowest) ??
         ready[0];
       if (!initial) {
         reportWorkspaceError(

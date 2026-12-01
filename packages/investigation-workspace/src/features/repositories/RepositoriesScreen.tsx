@@ -225,7 +225,9 @@ export function RepositoriesScreen() {
                           <strong>{repo.label}</strong>
                           <span>
                             Gen {repo.generation} ·{' '}
-                            {repo.activeScanId ? 'active scan' : 'no scan yet'}
+                            {repo.activeScanId
+                              ? 'scanned · ready to investigate'
+                              : 'no scan yet · run a scan'}
                           </span>
                           <code>{repo.id}</code>
                         </button>

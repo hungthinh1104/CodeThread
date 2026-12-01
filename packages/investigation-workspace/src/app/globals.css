@@ -1117,6 +1117,53 @@ pre {
   font-size: 0.77rem;
 }
 
+.empty-state-steps {
+  margin: 12px 0 0;
+  padding-left: 1.25rem;
+  max-width: 62ch;
+  color: var(--ct-muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.empty-state-steps li + li {
+  margin-top: 6px;
+}
+
+.empty-state-steps strong {
+  color: var(--ct-ink);
+}
+
+.scope-inline-label {
+  font-size: 0.72rem;
+  color: var(--ct-muted);
+  margin-left: auto;
+}
+
+.limits-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+}
+
+.limits-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.limits-row dt {
+  color: var(--ct-muted);
+}
+
+.limits-row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--ct-ink);
+}
+
 .empty-state {
   margin: 0;
   padding: 13px 16px;

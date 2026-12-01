@@ -235,7 +235,11 @@ export function TestsPanel({
                   value={filterText}
                   onChange={(event) => setFilterText(event.target.value)}
                 />
-                <button type="submit" className="btn-subtle">
+                <button
+                  type="submit"
+                  className="btn-subtle"
+                  disabled={testsLoading}
+                >
                   Filter
                 </button>
               </form>
@@ -253,7 +257,9 @@ export function TestsPanel({
             ) : null}
             {tests && tests.items.length === 0 ? (
               <p className="muted small">
-                No static Jest/Vitest test cases found in this compiler context.
+                {filterText.trim()
+                  ? `No static test matches "${filterText.trim()}".`
+                  : 'No static Jest/Vitest test cases found in this project context. Test files may live in another context, or this scan predates test extraction; run a new scan to refresh.'}
               </p>
             ) : null}
             {tests && tests.items.length > 0 ? (
