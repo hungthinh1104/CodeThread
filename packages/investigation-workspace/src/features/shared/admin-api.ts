@@ -101,6 +101,14 @@ export function listAdminRepositories(): Promise<{ items: RepositoryItem[] }> {
   return requestReadJson<{ items: RepositoryItem[] }>('/api/repositories');
 }
 
+export function readRepositoryDetail(
+  repositoryId: string,
+): Promise<{ repository: RepositoryItem }> {
+  return requestReadJson<{ repository: RepositoryItem }>(
+    `/api/repositories/${encodeURIComponent(repositoryId)}`,
+  );
+}
+
 export function readRepositoryScans(
   repositoryId: string,
 ): Promise<{ items: ScanRecord[] }> {

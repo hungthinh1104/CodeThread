@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import {
   cancelAdminScan,
+  readRepositoryDetail,
   readScanDetail,
   readScanFiles,
   readScanProjects,
@@ -43,6 +44,7 @@ function isScanActive(record: ScanRecord | null): boolean {
 export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const { theme, setTheme } = useStandaloneTheme();
   const [scan, setScan] = useState<ScanRecord | null>(null);
+  const [repoLabel, setRepoLabel] = useState<string | null>(null);
   const [scanLoading, setScanLoading] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
   const [cancelPending, setCancelPending] = useState(false);
@@ -234,6 +236,24 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   }, [isActiveState, scanId, pollEpoch]);
 
   useEffect(() => {
+    if (!scan) {
+      setRepoLabel(null);
+      return;
+    }
+    let cancelled = false;
+    void readRepositoryDetail(scan.repository_id)
+      .then(({ repository }) => {
+        if (!cancelled) setRepoLabel(repository.label);
+      })
+      .catch(() => {
+        if (!cancelled) setRepoLabel(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scan?.repository_id]);
+
+  useEffect(() => {
     if (!scan) return;
     if (
       scan.state === 'succeeded' ||
@@ -254,6 +274,12 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
         context={
           scan ? (
             <>
+              {repoLabel ? (
+                <>
+                  <strong>{repoLabel}</strong>
+                  <span aria-hidden="true">·</span>
+                </>
+              ) : null}
               <code>{scan.revision_selector}</code>
               {scan.git_commit_oid ? (
                 <>
@@ -357,6 +383,14 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   </div>
                 ) : null}
                 <dl className="evidence-meta">
+                  {repoLabel ? (
+                    <div>
+                      <dt>Repository</dt>
+                      <dd>
+                        <strong>{repoLabel}</strong>
+                      </dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dt>Scan ID</dt>
                     <dd>

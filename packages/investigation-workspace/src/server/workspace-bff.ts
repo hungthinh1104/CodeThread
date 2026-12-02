@@ -10,7 +10,8 @@ import { z } from 'zod';
 const DEFAULT_BACKEND_ORIGIN = 'http://127.0.0.1:8765';
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 5000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const BACKEND_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_SESSIONS = 4;
 const SESSION_REUSE_MARGIN_MS = 5_000;
 
@@ -286,7 +287,7 @@ async function backendRequest(
       method,
       headers: { accept: 'application/json', authorization: `Bearer ${token}` },
       redirect: 'manual',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(BACKEND_REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     if (isTimeoutError(error))

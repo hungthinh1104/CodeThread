@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { useState } from 'react';
 import type {
   ScanFilesPage,
   ScanProjectRecord,
@@ -25,6 +26,13 @@ type Props = {
 
 export function ScanArtifactsPanel(props: Props) {
   const { scan, isActiveState } = props;
+  const [fileFilter, setFileFilter] = useState('');
+  const normalizedFilter = fileFilter.trim().toLowerCase();
+  const visibleFiles = normalizedFilter
+    ? (props.files?.items.filter((file) =>
+        file.path.toLowerCase().includes(normalizedFilter),
+      ) ?? [])
+    : (props.files?.items ?? []);
   return (
     <main
       className="region main-region"
@@ -156,20 +164,46 @@ export function ScanArtifactsPanel(props: Props) {
               ) : null}
               {props.files?.items.length ? (
                 <>
-                  <ol className="relationship-list">
-                    {props.files.items.map((file) => (
-                      <li key={file.path} className="relation-row">
-                        <div className="relation-body">
-                          <span className="relation-flow">{file.path}</span>
-                          <code>
-                            mode {file.git_mode} · SHA-256{' '}
-                            {file.content_hash.slice(0, 16)}… · blob{' '}
-                            {file.git_blob_oid.slice(0, 12)}
-                          </code>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                  <div className="search-input-wrap">
+                    <label className="sr-only" htmlFor="scan-file-filter">
+                      Filter files on this page
+                    </label>
+                    <input
+                      id="scan-file-filter"
+                      type="search"
+                      placeholder="Filter files on this page by path…"
+                      value={fileFilter}
+                      onChange={(event) =>
+                        setFileFilter(event.currentTarget.value)
+                      }
+                    />
+                    {normalizedFilter ? (
+                      <span className="muted small">
+                        {visibleFiles.length} of {props.files.items.length} on
+                        page
+                      </span>
+                    ) : null}
+                  </div>
+                  {visibleFiles.length ? (
+                    <ol className="relationship-list">
+                      {visibleFiles.map((file) => (
+                        <li key={file.path} className="relation-row">
+                          <div className="relation-body">
+                            <span className="relation-flow">{file.path}</span>
+                            <code>
+                              mode {file.git_mode} · SHA-256{' '}
+                              {file.content_hash.slice(0, 16)}… · blob{' '}
+                              {file.git_blob_oid.slice(0, 12)}
+                            </code>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="muted small">
+                      No files on this page match “{fileFilter.trim()}”.
+                    </p>
+                  )}
                   <nav className="pager" aria-label="Scan input file pages">
                     <button
                       type="button"
