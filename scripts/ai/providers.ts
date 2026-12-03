@@ -296,6 +296,7 @@ export function createGeminiProvider(
           contents: [{ role: 'user', parts: [{ text: input.userPrompt }] }],
           generationConfig: {
             temperature: 0,
+            maxOutputTokens: 2048,
             responseMimeType: 'application/json',
             responseSchema: GEMINI_RESPONSE_SCHEMA,
           },
@@ -352,6 +353,7 @@ export function createOpenAiCompatibleProvider(
         body: {
           model: config.model,
           temperature: 0,
+          max_tokens: 2048,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: input.systemPrompt },

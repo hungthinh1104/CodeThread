@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { analyzerBuildHash } from '@codethread/symbol-indexer';
-import type { AiContextPacket } from '@codethread/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMockProvider } from '../scripts/ai/index.ts';
 import {
@@ -221,9 +220,14 @@ describe.skipIf(!databaseUrl)('PostgreSQL backend HTTP contract matrix', () => {
       evidenceId: '',
     };
     const mockAiProvider = createMockProvider(async (input) => {
-      const packet = JSON.parse(
-        input.userPrompt.split('\n\n').at(-1)!,
-      ) as AiContextPacket;
+      const packet = JSON.parse(input.userPrompt.split('\n\n').at(-1)!) as {
+        relations: {
+          id: string;
+          from: string;
+          to: string | null;
+          siteEv: string;
+        }[];
+      };
       const rel = packet.relations[0];
       return {
         summary: rel
@@ -235,8 +239,8 @@ describe.skipIf(!databaseUrl)('PostgreSQL backend HTTP contract matrix', () => {
                 text: 'consumer statically calls getValue.',
                 claimType: 'observed_fact',
                 assertedRelation: 'exact_call',
-                evidenceIds: [rel.siteEvidenceId],
-                symbolIds: [rel.sourceSymbolId, rel.targetSymbolId!],
+                evidenceIds: [rel.siteEv],
+                symbolIds: [rel.from, rel.to!],
                 relationIds: [rel.id],
                 diagnosticIds: [],
               },
