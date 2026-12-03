@@ -127,6 +127,7 @@ export function TestsPanel({
   useEffect(() => {
     ++listGen.current;
     ++traceGen.current;
+    setFilterText('');
     setTests(null);
     setTestsLoading(false);
     setTestsError(null);
@@ -134,12 +135,15 @@ export function TestsPanel({
     setTrace(null);
     setTraceLoading(false);
     setTraceError(null);
-    if (!scope || hidden) return;
-    void loadTests(scope, filterText);
     return () => {
       ++listGen.current;
       ++traceGen.current;
     };
+  }, [scope?.scanId, scope?.projectId, scope?.snapshotId]);
+
+  useEffect(() => {
+    if (!scope || hidden || tests !== null || testsLoading) return;
+    void loadTests(scope, filterText);
   }, [scope?.scanId, scope?.projectId, scope?.snapshotId, hidden]);
 
   useEffect(() => {

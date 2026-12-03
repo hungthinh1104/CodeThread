@@ -38,8 +38,10 @@ export function RepositoriesScreen() {
 
   const listGeneration = useRef(0);
   const scanListGeneration = useRef(0);
+  const selectedRepoIdRef = useRef(selectedRepoId);
+  selectedRepoIdRef.current = selectedRepoId;
 
-  async function refreshAll() {
+  async function refreshAll(preferredRepoId?: string) {
     const generation = ++listGeneration.current;
     setLoading(true);
     setLoadError(null);
@@ -53,12 +55,15 @@ export function RepositoriesScreen() {
     else setHealthError(errorMessage(healthResult.reason));
     if (repoResult.status === 'fulfilled') {
       setRepositories(repoResult.value.items);
+      const currentSelected = preferredRepoId ?? selectedRepoIdRef.current;
       if (
-        !selectedRepoId &&
+        !currentSelected &&
         repoResult.value.items.length > 0 &&
         repoResult.value.items[0]
       ) {
         setSelectedRepoId(repoResult.value.items[0].id);
+      } else if (preferredRepoId) {
+        setSelectedRepoId(preferredRepoId);
       }
     } else {
       setLoadError(errorMessage(repoResult.reason));
@@ -72,10 +77,17 @@ export function RepositoriesScreen() {
     setScansError(null);
     try {
       const result = await readRepositoryScans(repoId);
-      if (generation !== scanListGeneration.current) return;
+      if (
+        generation !== scanListGeneration.current ||
+        selectedRepoIdRef.current !== repoId
+      )
+        return;
       setScans(result.items);
     } catch (error) {
-      if (generation === scanListGeneration.current)
+      if (
+        generation === scanListGeneration.current &&
+        selectedRepoIdRef.current === repoId
+      )
         setScansError(errorMessage(error));
     } finally {
       if (generation === scanListGeneration.current) setScansLoading(false);
@@ -91,9 +103,13 @@ export function RepositoriesScreen() {
   }, []);
 
   useEffect(() => {
+    ++scanListGeneration.current;
+    setScans([]);
+    setScansError(null);
+    setScanNotice(null);
+    setScanSubmitError(null);
     if (!selectedRepoId) {
-      setScans([]);
-      setScansError(null);
+      setScansLoading(false);
       return;
     }
     void loadScans(selectedRepoId);
@@ -110,8 +126,7 @@ export function RepositoriesScreen() {
     try {
       const { repository } = await registerAdminRepository(trimmed);
       setLocatorInput('');
-      setSelectedRepoId(repository.id);
-      await refreshAll();
+      await refreshAll(repository.id);
     } catch (error) {
       setRegisterError(errorMessage(error));
     } finally {
@@ -125,10 +140,16 @@ export function RepositoriesScreen() {
     setScanNotice(null);
     try {
       const { scan } = await queueRepositoryScan(repoId, revision);
-      setScanNotice(`Queued scan ${scan.id.slice(0, 8)} (${scan.state})`);
-      await Promise.all([loadScans(repoId), refreshAll()]);
+      if (selectedRepoIdRef.current === repoId) {
+        setScanNotice(`Queued scan ${scan.id.slice(0, 8)} (${scan.state})`);
+        await Promise.all([loadScans(repoId), refreshAll()]);
+      } else {
+        await refreshAll();
+      }
     } catch (error) {
-      setScanSubmitError(errorMessage(error));
+      if (selectedRepoIdRef.current === repoId) {
+        setScanSubmitError(errorMessage(error));
+      }
     } finally {
       setScanPending(false);
     }
@@ -254,6 +275,7 @@ export function RepositoriesScreen() {
         </aside>
 
         <RepositoryScansPanel
+          key={selectedRepo?.id ?? 'none'}
           selectedRepo={selectedRepo}
           loadingRepositories={loading}
           health={health}

@@ -153,6 +153,7 @@ async function postProviderJson(options: {
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
   readonly providerLabel: string;
+  readonly model?: string;
   readonly signal?: AbortSignal;
 }): Promise<unknown> {
   let response: Response;
@@ -179,11 +180,21 @@ async function postProviderJson(options: {
     );
   }
 
-  const rawBody = await readBoundedText(response, options.maxResponseBytes);
+  let rawBody: string;
+  try {
+    rawBody = await readBoundedText(response, options.maxResponseBytes);
+  } catch (error) {
+    if (error instanceof AiError) throw error;
+    throw classifyFetchError(error, options.providerLabel);
+  }
   if (!response.ok) {
+    const modelHint =
+      response.status === 404 && options.model
+        ? ` for model "${options.model}" — verify CODETHREAD_AI_MODEL`
+        : '';
     throw new AiError(
       'AI_PROVIDER_ERROR',
-      `${options.providerLabel} API returned HTTP ${response.status}`,
+      `${options.providerLabel} API returned HTTP ${response.status}${modelHint}`,
     );
   }
 
@@ -292,6 +303,7 @@ export function createGeminiProvider(
         timeoutMs: config.timeoutMs,
         maxResponseBytes: config.maxResponseBytes,
         providerLabel: 'Gemini',
+        model: config.model,
         ...(input.signal ? { signal: input.signal } : {}),
       });
       const candidates =

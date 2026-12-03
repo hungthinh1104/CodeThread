@@ -28,6 +28,7 @@ type Props = {
   notes: AiSynthesisResponse | null;
   error: AiNotesError | null;
   onDraft: () => void;
+  onCancel?: () => void;
   onSelectEvidence: (
     evidenceId: string,
     trigger: HTMLButtonElement,
@@ -69,6 +70,13 @@ export function NotesPanel(props: Props) {
   const [candidates, setCandidates] = useState<CodeSymbol[]>([]);
   const [searching, setSearching] = useState(false);
   const searchGen = useRef(0);
+
+  useEffect(() => {
+    ++searchGen.current;
+    setTargetQuery('');
+    setCandidates([]);
+    setSearching(false);
+  }, [root?.id, scope?.snapshotId]);
 
   useEffect(() => {
     if (
@@ -201,6 +209,15 @@ export function NotesPanel(props: Props) {
               >
                 {props.loading ? 'Drafting…' : 'Draft notes'}
               </button>
+              {props.loading && props.onCancel ? (
+                <button
+                  className="btn-subtle"
+                  type="button"
+                  onClick={props.onCancel}
+                >
+                  Cancel
+                </button>
+              ) : null}
             </div>
             <span className="notes-provider-tag">
               {aiStatus.locality === 'remote' ? 'Remote' : 'Local'} ·{' '}
@@ -244,6 +261,7 @@ export function NotesPanel(props: Props) {
                           className={`symbol-result${isPicked ? ' is-selected' : ''}`}
                           type="button"
                           aria-pressed={isPicked}
+                          disabled={props.loading}
                           onClick={() => props.onPathTargetChange(candidate)}
                         >
                           <strong>{candidate.name}</strong>
@@ -333,7 +351,13 @@ export function NotesPanel(props: Props) {
                         <div className="notes-claim-meta">
                           {claim.relationIds.map((relId) => {
                             const rel = relationsById.get(relId);
-                            if (!rel) return null;
+                            if (!rel) {
+                              return (
+                                <span key={relId} className="badge">
+                                  Verified relation
+                                </span>
+                              );
+                            }
                             return (
                               <span
                                 key={relId}

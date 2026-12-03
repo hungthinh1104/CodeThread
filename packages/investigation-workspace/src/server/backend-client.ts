@@ -213,6 +213,7 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
     acceptStatus?: number[];
     timeoutMs?: number;
     maxResponseBytes?: number;
+    signal?: AbortSignal;
   },
 ): Promise<{
   status: number;
@@ -235,6 +236,12 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
     headers['content-type'] = 'application/json';
     encodedBody = JSON.stringify(options.body);
   }
+  const timeoutSignal = AbortSignal.timeout(
+    options?.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
+  const requestSignal = options?.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   let response: Response;
   try {
     response = await fetch(`${origin}${path}`, {
@@ -242,7 +249,7 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
       headers,
       ...(encodedBody === undefined ? {} : { body: encodedBody }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(options?.timeoutMs ?? REQUEST_TIMEOUT_MS),
+      signal: requestSignal,
     });
   } catch (error) {
     if (isTimeoutError(error))
@@ -265,7 +272,23 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
       'The local backend returned an unexpected redirect.',
     );
   }
-  const value = await readBoundedJson(response, options?.maxResponseBytes);
+  let value: unknown;
+  try {
+    value = await readBoundedJson(response, options?.maxResponseBytes);
+  } catch (error) {
+    if (error instanceof WorkspaceBffError) throw error;
+    if (isTimeoutError(error))
+      throw new WorkspaceBffError(
+        504,
+        'BACKEND_TIMEOUT',
+        'The local CodeThread backend timed out while reading the response.',
+      );
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_INVALID_RESPONSE',
+      'Local service returned malformed data.',
+    );
+  }
   const accepted =
     response.ok || (options?.acceptStatus?.includes(response.status) ?? false);
   if (!accepted) {
@@ -433,6 +456,7 @@ export async function readBackendAiStatus() {
 export async function synthesizeBackendProjectAi(
   scanId: string,
   rawBody: unknown,
+  signal?: AbortSignal,
 ) {
   const id = parseUuidParam(scanId, 'scan identity');
   const parsed = workspaceAiBodySchema.safeParse(rawBody);
@@ -459,6 +483,7 @@ export async function synthesizeBackendProjectAi(
       body: request,
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
       maxResponseBytes: MAX_AI_RESPONSE_BYTES,
+      ...(signal ? { signal } : {}),
     },
   );
   if (

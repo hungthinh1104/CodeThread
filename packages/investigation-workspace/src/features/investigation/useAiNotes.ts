@@ -35,6 +35,12 @@ export function useAiNotes(input: Input) {
   const [error, setError] = useState<AiNotesError | null>(null);
 
   const requestGen = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const abortInFlight = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -43,16 +49,24 @@ export function useAiNotes(input: Input) {
     });
     return () => {
       active = false;
+      abortInFlight();
     };
-  }, []);
+  }, [abortInFlight]);
 
   useEffect(() => {
     ++requestGen.current;
+    abortInFlight();
     setLoading(false);
     setNotes(null);
     setError(null);
     setPathTarget(null);
-  }, [scope?.scanId, scope?.projectId, scope?.snapshotId, root?.id]);
+  }, [
+    scope?.scanId,
+    scope?.projectId,
+    scope?.snapshotId,
+    root?.id,
+    abortInFlight,
+  ]);
 
   const draftNotes = useCallback(
     async (overrides?: {
@@ -76,6 +90,9 @@ export function useAiNotes(input: Input) {
       }
 
       const gen = ++requestGen.current;
+      abortInFlight();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       setError(null);
       setNotes(null);
@@ -115,6 +132,7 @@ export function useAiNotes(input: Input) {
           scope.scanId,
           'ai',
           { projectId: scope.projectId, request: requestBody },
+          controller.signal,
         );
         if (gen !== requestGen.current) return;
         const result = unwrapScoped(response, scope);
@@ -133,13 +151,17 @@ export function useAiNotes(input: Input) {
         }
         setNotes(result);
       } catch (err) {
-        if (gen !== requestGen.current) return;
+        if (gen !== requestGen.current || controller.signal.aborted) return;
         if (err instanceof ApiFailure) {
+          const isModelConfig404 =
+            err.code === 'AI_PROVIDER_ERROR' &&
+            err.message.includes('HTTP 404');
           setError({
             code: err.code,
             message: err.message,
             retryable:
               err.code !== 'AI_DISABLED' &&
+              !isModelConfig404 &&
               (err.status === 429 ||
                 err.status === 502 ||
                 err.status === 503 ||
@@ -153,6 +175,7 @@ export function useAiNotes(input: Input) {
           });
         }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         if (gen === requestGen.current) setLoading(false);
       }
     },
@@ -165,16 +188,27 @@ export function useAiNotes(input: Input) {
       pathDepth,
       relationKinds,
       direction,
+      abortInFlight,
     ],
   );
 
-  const chooseTask = useCallback((nextTask: AiTaskKind) => {
+  const chooseTask = useCallback(
+    (nextTask: AiTaskKind) => {
+      ++requestGen.current;
+      abortInFlight();
+      setTask(nextTask);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
+    },
+    [abortInFlight],
+  );
+
+  const cancelDraft = useCallback(() => {
     ++requestGen.current;
-    setTask(nextTask);
+    abortInFlight();
     setLoading(false);
-    setNotes(null);
-    setError(null);
-  }, []);
+  }, [abortInFlight]);
 
   const preparePathExplanation = useCallback(
     (target: CodeSymbol, depth: number) => {
@@ -198,6 +232,7 @@ export function useAiNotes(input: Input) {
     notes,
     error,
     onDraft: () => void draftNotes(),
+    onCancel: cancelDraft,
     onExplainPath: preparePathExplanation,
   };
 }

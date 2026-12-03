@@ -106,7 +106,9 @@ export async function POST(
     }
     if (path[0] === 'ai') {
       assertWorkspaceSession(sessionId, scan.data);
-      return jsonResponse(await synthesizeBackendProjectAi(scan.data, payload));
+      return jsonResponse(
+        await synthesizeBackendProjectAi(scan.data, payload, request.signal),
+      );
     }
     return jsonResponse(
       await forwardViewerOperation(sessionId, scan.data, path[0]!, payload),

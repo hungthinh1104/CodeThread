@@ -49,11 +49,22 @@ export function PathsPanel(props: Props) {
     ++searchGen.current;
     ++pathGen.current;
     setTarget(null);
+    setTargetQuery('');
     setCandidates([]);
+    setSearching(false);
+    setLoading(false);
     setResult(null);
     setError(null);
     setSearchError(null);
   }, [root?.id, scope?.snapshotId]);
+
+  const relationKindsKey = props.relationKinds.join(',');
+  useEffect(() => {
+    ++pathGen.current;
+    setLoading(false);
+    setResult(null);
+    setError(null);
+  }, [relationKindsKey]);
 
   useEffect(() => {
     if (props.hidden || !scope || !root) return;

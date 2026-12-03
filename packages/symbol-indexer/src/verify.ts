@@ -335,23 +335,43 @@ export function verifyFacts(
       requireFact(
         step.snapshotId === snapshot &&
           testMap.has(step.testId) &&
-          (step.parentStepId === null || stepMap.has(step.parentStepId)) &&
           evidence.has(step.sourceEvidenceId) &&
           step.evidenceIds.every((id) => evidence.has(id)),
       );
+      if (step.parentStepId !== null) {
+        const seen = new Set<string>([step.id]);
+        let cursor: string | null = step.parentStepId;
+        while (cursor !== null) {
+          requireFact(!seen.has(cursor));
+          seen.add(cursor);
+          const parent = stepMap.get(cursor);
+          requireFact(parent && parent.testId === step.testId);
+          cursor = parent.parentStepId;
+        }
+      }
     }
     for (const link of links) {
       testCodeLinkSchema.parse(link);
       const step = stepMap.get(link.stepId);
+      const site = evidence.get(link.siteEvidenceId);
+      const stepSrc = step ? evidence.get(step.sourceEvidenceId) : undefined;
       requireFact(
         step &&
+          site &&
+          stepSrc &&
           link.snapshotId === snapshot &&
           link.testId === step.testId &&
-          evidence.has(link.siteEvidenceId) &&
+          site.fileId === stepSrc.fileId &&
+          site.range.start.offset >= stepSrc.range.start.offset &&
+          site.range.end.offset <= stepSrc.range.end.offset &&
           link.resolution.evidenceIds.every((id) => evidence.has(id)),
       );
       if (link.resolution.status === 'exact') {
-        requireFact(symbols.has(link.resolution.targetId));
+        const target = symbols.get(link.resolution.targetId);
+        requireFact(
+          target &&
+            link.resolution.evidenceIds.includes(target.declarationEvidenceId),
+        );
       } else {
         requireFact(
           link.resolution.diagnosticIds.every((id) => diagnostics.has(id)),

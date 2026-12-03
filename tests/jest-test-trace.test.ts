@@ -168,4 +168,74 @@ describe('ADR-0013 static Jest/Vitest test extractor and Visual Test Trace', () 
     expect(paramTest.facts.tests![0]!.parameterization).toBe('static');
     expect(paramTest.facts.tests![0]!.caseKey).not.toBeNull();
   }, 20000);
+
+  it('enforces valid truncationReasons, curried skipIf/runIf, UTF-8 pagination, and test-fact validation', async () => {
+    const snapshot = await analyzeManifest({
+      repositoryId,
+      compilerOptions: COMPILER_PROFILE,
+      files: [
+        sourceFile(
+          'src/ops.ts',
+          'export function a() { return 1; }\nexport function b() { return 2; }\n',
+        ),
+        sourceFile(
+          'tests/\u{1F600}.test.ts',
+          [
+            "import { a, b } from '../src/ops.js';",
+            'declare const it: { (n: string, fn: () => void): void; skipIf(c: boolean): (n: string, fn: () => void) => void };',
+            "it.skipIf(false)('multi-step', () => { a(); b(); });",
+            '',
+          ].join('\n'),
+        ),
+        sourceFile(
+          'tests/\uFF01.test.ts',
+          [
+            "import { a } from '../src/ops.js';",
+            'declare function test(n: string, fn: () => void): void;',
+            "test('high-bmp', () => { a(); });",
+            '',
+          ].join('\n'),
+        ),
+      ],
+    });
+    expect(snapshot.facts.tests).toHaveLength(2);
+    const inv = createInvestigation(snapshot.facts, snapshot.source);
+
+    // UTF-8 byte order pagination (U+FF01 = EF BC 81 sorts BEFORE U+1F600 = F0 9F 98 80).
+    const page1 = inv.listTests({
+      snapshotId: snapshot.facts.snapshotId,
+      limit: 1,
+    });
+    expect(page1.items).toHaveLength(1);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = inv.listTests({
+      snapshotId: snapshot.facts.snapshotId,
+      limit: 1,
+      cursor: page1.nextCursor!,
+    });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0]!.id).not.toBe(page1.items[0]!.id);
+
+    // Tight stepLimit/symbolLimit/relationLimit must emit valid 'result_limit' truncation reason.
+    const multiStep = snapshot.facts.tests!.find(
+      (t) => t.name === 'multi-step',
+    )!;
+    const tightTrace = inv.getTestTrace({
+      snapshotId: snapshot.facts.snapshotId,
+      testId: multiStep.id,
+      stepLimit: 1,
+      symbolLimit: 1,
+      relationLimit: 1,
+    });
+    expect(tightTrace.meta.truncated).toBe(true);
+    expect(tightTrace.meta.truncationReasons).toEqual(['result_limit']);
+
+    // Corrupted cyclic parentStepId must be rejected by createInvestigation with TraceError('INVALID_FACTS').
+    const corrupted = structuredClone(snapshot.facts);
+    const firstStep = corrupted.testSteps![0]!;
+    firstStep.parentStepId = firstStep.id;
+    expect(() => createInvestigation(corrupted, snapshot.source)).toThrow(
+      /Invalid semantic facts/,
+    );
+  }, 20000);
 });

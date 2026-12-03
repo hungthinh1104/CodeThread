@@ -57,13 +57,19 @@ async function requestJson<T>(input: string, init: RequestInit): Promise<T> {
   return value as T;
 }
 
-function post<T>(path: string, body: unknown, scanId?: string): Promise<T> {
+function post<T>(
+  path: string,
+  body: unknown,
+  scanId?: string,
+  signal?: AbortSignal,
+): Promise<T> {
   const headers = new Headers({ 'content-type': 'application/json' });
   if (scanId) headers.set('x-codethread-scan-id', scanId);
   return requestJson<T>(path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -107,8 +113,9 @@ export function readViewer<T>(
   scanId: string,
   operation: string,
   body: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
-  return post<T>(`/api/workspace/${operation}`, body, scanId);
+  return post<T>(`/api/workspace/${operation}`, body, scanId, signal);
 }
 
 export async function readAiStatus(): Promise<AiStatusResponse> {

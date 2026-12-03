@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   ScanFilesPage,
   ScanProjectRecord,
@@ -27,6 +27,9 @@ type Props = {
 export function ScanArtifactsPanel(props: Props) {
   const { scan, isActiveState } = props;
   const [fileFilter, setFileFilter] = useState('');
+  useEffect(() => {
+    setFileFilter('');
+  }, [scan?.id, props.filesOffset]);
   const normalizedFilter = fileFilter.trim().toLowerCase();
   const visibleFiles = normalizedFilter
     ? (props.files?.items.filter((file) =>

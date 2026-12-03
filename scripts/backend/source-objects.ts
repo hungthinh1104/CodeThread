@@ -49,7 +49,8 @@ export async function storeSourceObjects(
     const readStored = () =>
       db.unsafe(
         `SELECT sha256,bytes,byte_length FROM codethread.source_object
-         WHERE sha256 IN (${slots})`,
+         WHERE sha256 IN (${slots})
+         FOR KEY SHARE`,
         hashes,
       );
     let stored = await readStored();

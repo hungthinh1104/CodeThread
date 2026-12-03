@@ -1,17 +1,12 @@
-import { summarizeCoverage } from '@codethread/code-model';
 import type {
   CodeRelation,
   CodeSymbol,
   Diagnostic,
   SourceEvidence,
-  TestCase,
   TestCodeLink,
   TestStep,
 } from '@codethread/code-model';
 import {
-  decodeCursor,
-  encodeCursor,
-  filterKey,
   findTestsForSymbolRequestSchema,
   getTestTraceRequestSchema,
   listTestsRequestSchema,
@@ -22,7 +17,6 @@ import {
   relatedProductionSymbolsRequestSchema,
 } from '@codethread/contracts';
 import type {
-  CursorPayload,
   FindTestsForSymbolResponse,
   ListTestsResponse,
   RelatedProductionSymbolsResponse,
@@ -30,107 +24,133 @@ import type {
 } from '@codethread/contracts';
 import type { InvestigationContext } from './context.js';
 import { TraceError } from './fact-integrity.js';
+import {
+  baseMeta,
+  comparePosition,
+  MAX_DIAGNOSTICS,
+  MAX_EVIDENCE_REFS,
+  MAX_PAGE_LINKS,
+  paginate,
+  paginateWithLinkBudget,
+} from './test-pagination.js';
 
-interface PositionKey {
-  filePath: string;
-  offset: number;
-  key: string;
-}
-
-function comparePosition(a: PositionKey, b: PositionKey): number {
-  const pathCmp =
-    a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0;
-  if (pathCmp !== 0) return pathCmp;
-  if (a.offset !== b.offset) return a.offset - b.offset;
-  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-}
-
-function paginate<T>(
-  items: readonly T[],
-  positionOf: (item: T) => PositionKey,
-  snapshotId: string,
-  query: CursorPayload['query'],
-  filters: unknown,
-  limit: number,
-  cursor?: string,
-): { page: T[]; nextCursor: string | null; truncated: boolean } {
-  const startAfter =
-    cursor !== undefined ? decodeCursor(cursor).position : undefined;
-  const filtered = startAfter
-    ? items.filter((item) => comparePosition(positionOf(item), startAfter) > 0)
-    : [...items];
-  const hasMore = filtered.length > limit;
-  const page = filtered.slice(0, limit);
-  const last = page.at(-1);
-  const nextCursor =
-    hasMore && last
-      ? encodeCursor({
-          version: 1,
-          snapshotId,
-          query,
-          filterKey: filterKey(filters),
-          order: 'source-v1',
-          position: positionOf(last),
-        })
-      : null;
-  return { page, nextCursor, truncated: hasMore };
-}
-
-function baseMeta(
-  context: InvestigationContext,
-  truncated: boolean,
-  appliedLimits: Record<string, number>,
-  truncationReasons: (
-    'result_limit' | 'step_limit' | 'symbol_limit' | 'relation_limit'
-  )[] = [],
-) {
-  return {
-    snapshotId: context.facts.snapshotId,
-    evidenceBasis: 'static' as const,
-    coverage: summarizeCoverage(context.facts.coverageByCapability),
-    coverageByCapability: context.facts.coverageByCapability,
-    truncated,
-    truncationReasons,
-    appliedLimits,
-  };
-}
-
-function buildLinkSupport(
-  context: InvestigationContext,
-  links: readonly TestCodeLink[],
-  declarations: readonly (CodeSymbol | TestCase)[],
-) {
-  const stepMap = new Map(
-    (context.facts.testSteps ?? []).map((step) => [step.id, step]),
-  );
-  const stepIds = new Set<string>();
-  const evidenceIds = new Set<string>();
-  for (const decl of declarations) {
-    evidenceIds.add(decl.declarationEvidenceId);
-    if ('evidenceIds' in decl)
-      for (const id of decl.evidenceIds) evidenceIds.add(id);
+function admitBudget(
+  evidenceIds: Set<string>,
+  diagnosticIds: Set<string>,
+  neededEvidence: Iterable<string>,
+  neededDiagnostics: Iterable<string>,
+): boolean {
+  const addEv = new Set<string>();
+  const addDiag = new Set<string>();
+  for (const id of neededEvidence) {
+    if (!evidenceIds.has(id)) addEv.add(id);
   }
-  for (const link of links) {
-    stepIds.add(link.stepId);
-    evidenceIds.add(link.siteEvidenceId);
-    for (const id of link.resolution.evidenceIds) evidenceIds.add(id);
+  for (const id of neededDiagnostics) {
+    if (!diagnosticIds.has(id)) addDiag.add(id);
   }
-  const steps: TestStep[] = [];
-  for (const id of stepIds) {
-    const step = stepMap.get(id);
-    if (step) {
-      steps.push(step);
-      evidenceIds.add(step.sourceEvidenceId);
-      for (const evId of step.evidenceIds) evidenceIds.add(evId);
+  if (
+    evidenceIds.size + addEv.size > MAX_EVIDENCE_REFS ||
+    diagnosticIds.size + addDiag.size > MAX_DIAGNOSTICS
+  )
+    return false;
+  for (const id of addEv) evidenceIds.add(id);
+  for (const id of addDiag) diagnosticIds.add(id);
+  return true;
+}
+
+interface TraceBudgetState {
+  readonly context: InvestigationContext;
+  readonly symbolLimit: number;
+  readonly relationLimit: number;
+  readonly evidenceIds: Set<string>;
+  readonly diagnosticIds: Set<string>;
+  readonly symbolMap: Map<string, CodeSymbol>;
+  readonly admittedLinks: TestCodeLink[];
+  readonly admittedRelations: CodeRelation[];
+  truncated: boolean;
+}
+
+function admitTestLinks(
+  state: TraceBudgetState,
+  candidateLinks: readonly TestCodeLink[],
+): void {
+  for (const link of candidateLinks) {
+    if (state.admittedLinks.length >= state.relationLimit) {
+      state.truncated = true;
+      break;
+    }
+    let nextTarget: CodeSymbol | undefined;
+    if (link.resolution.status === 'exact') {
+      const target = state.context.symbols.get(link.resolution.targetId);
+      if (!target) continue;
+      if (!state.symbolMap.has(target.id)) {
+        if (state.symbolMap.size >= state.symbolLimit) {
+          state.truncated = true;
+          continue;
+        }
+        nextTarget = target;
+      }
+    }
+    const reqEv = [
+      link.siteEvidenceId,
+      ...link.resolution.evidenceIds,
+      ...(nextTarget
+        ? [nextTarget.declarationEvidenceId, ...nextTarget.evidenceIds]
+        : []),
+    ];
+    const reqDiag =
+      link.resolution.status !== 'exact' ? link.resolution.diagnosticIds : [];
+    if (!admitBudget(state.evidenceIds, state.diagnosticIds, reqEv, reqDiag)) {
+      state.truncated = true;
+      continue;
+    }
+    if (nextTarget) state.symbolMap.set(nextTarget.id, nextTarget);
+    state.admittedLinks.push(link);
+  }
+}
+
+function admitDownstreamCalls(state: TraceBudgetState): void {
+  for (const symId of [...state.symbolMap.keys()]) {
+    for (const rel of state.context.outgoing.get(symId) ?? []) {
+      if (rel.kind !== 'calls') continue;
+      if (
+        state.admittedLinks.length + state.admittedRelations.length >=
+        state.relationLimit
+      ) {
+        state.truncated = true;
+        break;
+      }
+      let nextTarget: CodeSymbol | undefined;
+      if (rel.resolution.status === 'exact') {
+        const target = state.context.symbols.get(rel.resolution.targetId);
+        if (!target) continue;
+        if (!state.symbolMap.has(target.id)) {
+          if (state.symbolMap.size >= state.symbolLimit) {
+            state.truncated = true;
+            continue;
+          }
+          nextTarget = target;
+        }
+      }
+      const reqEv = [
+        rel.siteEvidenceId,
+        ...rel.resolution.evidenceIds,
+        ...(nextTarget
+          ? [nextTarget.declarationEvidenceId, ...nextTarget.evidenceIds]
+          : []),
+      ];
+      const reqDiag =
+        rel.resolution.status !== 'exact' ? rel.resolution.diagnosticIds : [];
+      if (
+        !admitBudget(state.evidenceIds, state.diagnosticIds, reqEv, reqDiag)
+      ) {
+        state.truncated = true;
+        continue;
+      }
+      if (nextTarget) state.symbolMap.set(nextTarget.id, nextTarget);
+      state.admittedRelations.push(rel);
     }
   }
-  const evidenceRefs: SourceEvidence[] = [];
-  for (const id of evidenceIds) {
-    const ev = context.evidence.get(id);
-    if (ev) evidenceRefs.push(ev);
-  }
-  evidenceRefs.sort(context.compareEvidence);
-  return { steps, evidenceRefs };
 }
 
 export function listTests(
@@ -207,135 +227,81 @@ export function getTestTrace(
   );
   if (!test) throw new TraceError('ENTITY_NOT_FOUND', 'Test case not found');
 
+  const state: TraceBudgetState = {
+    context,
+    symbolLimit: request.symbolLimit,
+    relationLimit: request.relationLimit,
+    evidenceIds: new Set<string>([test.declarationEvidenceId]),
+    diagnosticIds: new Set<string>(),
+    symbolMap: new Map<string, CodeSymbol>(),
+    admittedLinks: [],
+    admittedRelations: [],
+    truncated: false,
+  };
+
   const allSteps = (context.facts.testSteps ?? [])
     .filter((step) => step.testId === test.id)
     .sort((a, b) => a.syntaxOrdinal - b.syntaxOrdinal);
-  const stepsTruncated = allSteps.length > request.stepLimit;
-  const steps = allSteps.slice(0, request.stepLimit);
+  const steps: TestStep[] = [];
+  for (const step of allSteps) {
+    if (steps.length >= request.stepLimit) {
+      state.truncated = true;
+      break;
+    }
+    if (
+      !admitBudget(
+        state.evidenceIds,
+        state.diagnosticIds,
+        [step.sourceEvidenceId, ...step.evidenceIds],
+        [],
+      )
+    ) {
+      state.truncated = true;
+      break;
+    }
+    steps.push(step);
+  }
   const stepIds = new Set(steps.map((step) => step.id));
-
   const candidateLinks = (context.facts.testLinks ?? []).filter(
     (link) => link.testId === test.id && stepIds.has(link.stepId),
   );
-  const symbolMap = new Map<string, CodeSymbol>();
-  const admittedLinks: TestCodeLink[] = [];
-  const admittedRelations: CodeRelation[] = [];
-  let symbolsTruncated = false;
-  let relationsTruncated = false;
-
-  for (const link of candidateLinks) {
-    if (admittedLinks.length >= request.relationLimit) {
-      relationsTruncated = true;
-      break;
-    }
-    if (link.resolution.status === 'exact') {
-      const target = context.symbols.get(link.resolution.targetId);
-      if (!target) continue;
-      if (!symbolMap.has(target.id)) {
-        if (symbolMap.size >= request.symbolLimit) {
-          symbolsTruncated = true;
-          continue;
-        }
-        symbolMap.set(target.id, target);
-      }
-    }
-    admittedLinks.push(link);
-  }
-
-  // Include 1-hop exact production outgoing calls for traced production symbols.
-  const initialTargets = [...symbolMap.keys()];
-  for (const symId of initialTargets) {
-    for (const rel of context.outgoing.get(symId) ?? []) {
-      if (rel.kind !== 'calls') continue;
-      if (
-        admittedLinks.length + admittedRelations.length >=
-        request.relationLimit
-      ) {
-        relationsTruncated = true;
-        break;
-      }
-      if (rel.resolution.status === 'exact') {
-        const target = context.symbols.get(rel.resolution.targetId);
-        if (!target) continue;
-        if (!symbolMap.has(target.id)) {
-          if (symbolMap.size >= request.symbolLimit) {
-            symbolsTruncated = true;
-            continue;
-          }
-          symbolMap.set(target.id, target);
-        }
-      }
-      admittedRelations.push(rel);
-    }
-  }
-
-  const evidenceIds = new Set<string>([test.declarationEvidenceId]);
-  const diagnosticIds = new Set<string>();
-  for (const step of steps) {
-    evidenceIds.add(step.sourceEvidenceId);
-    for (const id of step.evidenceIds) evidenceIds.add(id);
-  }
-  for (const sym of symbolMap.values()) {
-    evidenceIds.add(sym.declarationEvidenceId);
-    for (const id of sym.evidenceIds) evidenceIds.add(id);
-  }
-  for (const link of admittedLinks) {
-    evidenceIds.add(link.siteEvidenceId);
-    for (const id of link.resolution.evidenceIds) evidenceIds.add(id);
-    if (link.resolution.status !== 'exact')
-      for (const id of link.resolution.diagnosticIds) diagnosticIds.add(id);
-  }
-  for (const rel of admittedRelations) {
-    evidenceIds.add(rel.siteEvidenceId);
-    for (const id of rel.resolution.evidenceIds) evidenceIds.add(id);
-    if (rel.resolution.status !== 'exact')
-      for (const id of rel.resolution.diagnosticIds) diagnosticIds.add(id);
-  }
+  admitTestLinks(state, candidateLinks);
+  admitDownstreamCalls(state);
 
   const evidenceRefs: SourceEvidence[] = [];
-  for (const id of evidenceIds) {
+  for (const id of state.evidenceIds) {
     const ev = context.evidence.get(id);
     if (ev) evidenceRefs.push(ev);
   }
   evidenceRefs.sort(context.compareEvidence);
 
   const diagnostics: Diagnostic[] = [];
-  for (const id of diagnosticIds) {
+  for (const id of state.diagnosticIds) {
     const diag = context.diagnostics.get(id);
     if (diag) diagnostics.push(diag);
   }
   diagnostics.sort(context.compareDiagnostic);
-  const limitedDiagnostics = diagnostics.slice(0, 200);
-
-  const reasons: (
-    'step_limit' | 'symbol_limit' | 'relation_limit' | 'result_limit'
-  )[] = [];
-  if (stepsTruncated) reasons.push('step_limit');
-  if (symbolsTruncated) reasons.push('symbol_limit');
-  if (relationsTruncated) reasons.push('relation_limit');
-  if (diagnostics.length > 200) reasons.push('result_limit');
-  const truncated = reasons.length > 0;
 
   return parseGetTestTraceResult(request, {
     meta: baseMeta(
       context,
-      truncated,
+      state.truncated,
       {
         steps: request.stepLimit,
         symbols: request.symbolLimit,
         relationships: request.relationLimit,
-        evidence: 5000,
-        diagnostics: 200,
+        evidence: MAX_EVIDENCE_REFS,
+        diagnostics: MAX_DIAGNOSTICS,
       },
-      reasons,
+      state.truncated ? ['result_limit'] : [],
     ),
     test,
     steps,
-    links: admittedLinks,
-    symbols: [...symbolMap.values()].sort(context.compareSymbol),
-    relations: admittedRelations.sort(context.compareRelation),
+    links: state.admittedLinks,
+    symbols: [...state.symbolMap.values()].sort(context.compareSymbol),
+    relations: state.admittedRelations.sort(context.compareRelation),
     evidenceRefs,
-    diagnostics: limitedDiagnostics,
+    diagnostics,
   });
 }
 
@@ -376,38 +342,36 @@ export function relatedProductionSymbols(
         },
       ),
     );
-  const { page, nextCursor, truncated } = paginate(
-    items,
-    (item) => ({
-      filePath: item.symbol.filePath,
-      offset: item.symbol.range.start.offset,
-      key: item.symbol.key,
-    }),
-    request.snapshotId,
-    'related_symbols',
-    { testId: request.testId },
-    request.limit,
-    request.cursor,
-  );
-  const support = buildLinkSupport(
-    context,
-    page.flatMap((item) => item.links),
-    page.map((item) => item.symbol),
-  );
+  const { page, steps, evidenceRefs, nextCursor, truncated } =
+    paginateWithLinkBudget(
+      context,
+      items,
+      (item) => ({
+        filePath: item.symbol.filePath,
+        offset: item.symbol.range.start.offset,
+        key: item.symbol.key,
+      }),
+      (item) => item.symbol,
+      request.snapshotId,
+      'related_symbols',
+      { testId: request.testId },
+      request.limit,
+      request.cursor,
+    );
   return parseRelatedProductionSymbolsResult(
     request,
     {
       meta: baseMeta(
         context,
         truncated,
-        { pageSize: request.limit, relationships: 1000 },
+        { pageSize: request.limit, relationships: MAX_PAGE_LINKS },
         truncated ? ['result_limit'] : [],
       ),
       testId: request.testId,
       items: page,
       nextCursor,
     },
-    support,
+    { steps, evidenceRefs },
   );
 }
 
@@ -449,37 +413,35 @@ export function findTestsForSymbol(
         },
       ),
     );
-  const { page, nextCursor, truncated } = paginate(
-    items,
-    (item) => ({
-      filePath: item.test.filePath,
-      offset: item.test.range.start.offset,
-      key: item.test.key,
-    }),
-    request.snapshotId,
-    'tests_for_symbol',
-    { symbolId: request.symbolId },
-    request.limit,
-    request.cursor,
-  );
-  const support = buildLinkSupport(
-    context,
-    page.flatMap((item) => item.links),
-    page.map((item) => item.test),
-  );
+  const { page, steps, evidenceRefs, nextCursor, truncated } =
+    paginateWithLinkBudget(
+      context,
+      items,
+      (item) => ({
+        filePath: item.test.filePath,
+        offset: item.test.range.start.offset,
+        key: item.test.key,
+      }),
+      (item) => item.test,
+      request.snapshotId,
+      'tests_for_symbol',
+      { symbolId: request.symbolId },
+      request.limit,
+      request.cursor,
+    );
   return parseFindTestsForSymbolResult(
     request,
     {
       meta: baseMeta(
         context,
         truncated,
-        { pageSize: request.limit, relationships: 1000 },
+        { pageSize: request.limit, relationships: MAX_PAGE_LINKS },
         truncated ? ['result_limit'] : [],
       ),
       symbolId: request.symbolId,
       items: page,
       nextCursor,
     },
-    support,
+    { steps, evidenceRefs },
   );
 }

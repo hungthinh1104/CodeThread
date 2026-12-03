@@ -312,4 +312,66 @@ describe('Investigation Workspace M3/M4 BFF routes and contract guards', () => {
     );
     expect(oversizedAi.status).toBe(413);
   });
+
+  it('propagates caller abort signals and classifies streaming-body timeouts as 504', async () => {
+    const callerAbort = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        seenSignal = init?.signal ?? undefined;
+        callerAbort.abort();
+        throw new DOMException('Aborted', 'AbortError');
+      }),
+    );
+
+    const { synthesizeBackendProjectAi } =
+      await import('../packages/investigation-workspace/src/server/backend-client.ts');
+    await expect(
+      synthesizeBackendProjectAi(
+        scanId,
+        {
+          projectId: 'root',
+          request: {
+            task: 'explain_trace',
+            neighbors: {
+              snapshotId,
+              symbolId,
+              direction: 'outgoing',
+              relationKinds: ['calls'],
+              depth: 1,
+              nodeLimit: 50,
+            },
+          },
+        },
+        callerAbort.signal,
+      ),
+    ).rejects.toMatchObject({ status: 504, code: 'BACKEND_TIMEOUT' });
+    expect(seenSignal?.aborted).toBe(true);
+
+    // Streaming-body TimeoutError during response read must classify as 504, not 500.
+    const hangingStream = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(
+          new DOMException('Stream timed out', 'TimeoutError'),
+        );
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(hangingStream, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      ),
+    );
+    await expect(
+      readBackendProjectFileContent(scanId, {
+        projectId: 'root',
+        path: 'src/index.ts',
+      }),
+    ).rejects.toMatchObject({ status: 504, code: 'BACKEND_TIMEOUT' });
+  });
 });

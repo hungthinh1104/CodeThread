@@ -124,14 +124,42 @@ also fail the command and must be reported as unavailable audit evidence, not a
 vulnerability finding or a clean audit. CI runs this as a separate step on both
 platforms; `pnpm check` needs no advisory service.
 
-Three exact parent-scoped overrides pin minimatch 11.0.1 for ESLint 10.14.0,
-config-array 0.23.5 and typescript-estree 8.72.1. They address
-[GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249).
-The parents request version 10, so this major-version override carries a
-compatibility risk. Focused tests exercise their actual glob, ignore, lint and
-project-service consumers; strict engine/peer checks remain enabled. Remove the
-overrides when compatible parent releases admit a patched dependency. This
-development-tool finding does not demonstrate application exploitability.
+Scoped parent overrides in `pnpm-workspace.yaml` pin `minimatch` `11.0.8` for
+ESLint `10.14.0`, `@eslint/config-array` `0.23.5`, and
+`@typescript-eslint/typescript-estree` `8.72.1` (addressing
+[GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249),
+[GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), and
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), plus
+`cross-spawn` `7.1.0` for `eslint@10.14.0` (addressing
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
+Focused tests (`tests/tooling.test.ts`) exercise their actual glob, ignore,
+lint, and project-service consumers; strict engine/peer checks remain enabled.
+Remove the overrides when compatible parent releases admit patched dependencies.
+
+## Troubleshooting & Known Limitations
+
+- **HTTP `403 INVALID_ORIGIN` when opening `http://localhost:3000`:** Always
+  open `http://127.0.0.1:3000/` (exact IPv4 loopback). The Workspace BFF rejects
+  `localhost` and non-loopback `Host`/`Origin` headers by design.
+- **PostgreSQL connection refused (`ECONNREFUSED`):** Ensure your disposable
+  local PostgreSQL 17 instance is running and `CODETHREAD_DATABASE_URL` in
+  `.env` uses the matching loopback port (e.g., `5432` or `55432` for Docker).
+- **`ANALYZER_BUILD_MISMATCH` after editing packages:** Run
+  `pnpm build && pnpm workspace:build` and restart `pnpm stack:start` — do not
+  rebuild installed packages in place while the worker is running.
+- **AI `Notes` tab not visible or Gemini returns `HTTP 404`:** AI is disabled by
+  default. Set `CODETHREAD_AI_ENABLED=1` in `.env`. For Gemini, also set
+  `CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`,
+  `GEMINI_API_KEY`, and a model enabled for your key (e.g.
+  `CODETHREAD_AI_MODEL=gemini-3.5-flash-lite` if `gemini-2.5-flash` returns
+  404).
+- **Known static analysis limitations:** CodeThread analyzes committed `.ts`
+  files only (no `.tsx`/JSX, JavaScript, runtime execution, or dirty worktree
+  fallback). Dynamic dispatch, unions, overloaded targets, computed/optional
+  properties, mutable `let` callables, and external `node_modules` packages
+  remain explicit `unknown` / `unsupported` observations. Independent human
+  review of semantic gold labels and human comprehension studies (`CT-EVAL-001`)
+  remain separate research gates.
 
 The 0.0.0 contract remediation adds explicit primary symbol/step evidence IDs,
 nullable diagnostic source paths and versioned per-capability coverage, and

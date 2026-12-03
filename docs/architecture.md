@@ -962,11 +962,12 @@ evidence separately. A green local run or a stale hosted run is not a release
 gate. Even after merge approval, production rollout needs separate authorization
 and operational planning.
 
-Persisted test-case/test-step querying, a general persistent frontend,
-multi-user authentication, hosted ingestion, background retention scheduling and
-independent semantic/human-study results remain outside this candidate. Do not
-represent this backend as completion of the broader CT-INDEX-001 capability or
-as production approved.
+Dedicated normalized test tables (beyond `facts_json` static test-trace queries
+under `ADR-0013`), a general persistent frontend, multi-user authentication,
+hosted ingestion, background retention scheduling and independent
+semantic/human-study results remain outside this candidate. Do not represent
+this backend as completion of the broader CT-INDEX-001 capability or as
+production approved.
 
 ## 12. Bounded in-memory semantic proof
 
@@ -993,15 +994,20 @@ The proof extracts named function declarations with bodies and direct identifier
 calls, including nested named functions, local calls, named relative imports,
 aliases and recursion. Each declaration's primary evidence spans the complete
 declaration. Direct identifier calls are owned by the nearest supported named
-function body or body-bearing, identifier-named class method. Nested named
-functions own their calls; arrows and function expressions do not inherit an
-outer owner. Calls in parameter initializers, file scope, arrows, function
-expressions, constructors, accessors, computed methods or non-class method
-declarations retain diagnostics without an invented owner. Calls to type-only
-values, re-exports, overloads, default or namespace imports, external packages,
-computed/property calls and dynamic imports remain unsupported. Missing bindings
-are unresolved; conflicting function implementations are ambiguous. A direct
-call affected by a compiler error cannot produce an exact relation.
+function body, module-scope `const` arrow/function-expression callable
+(`ADR-0012`), or body-bearing, identifier-named class method. Nested named
+functions own their calls; non-top-level or mutable `let` arrows and function
+expressions do not inherit an outer owner. Calls in parameter initializers, file
+scope, nested or mutable arrows/function expressions, constructors, accessors,
+computed methods or non-class method declarations retain diagnostics without an
+invented owner. Bounded class-method property calls (`receiver.method()` /
+`this.method()` when TypeChecker resolves a single body-bearing
+`MethodDeclaration` in a class, `ADR-0012`) emit exact `CALLS`; calls to
+type-only values, re-exports, overloads, unions, accessors, optional/computed
+properties, object literals, default or namespace imports, external packages,
+and dynamic imports remain unsupported. Missing bindings are unresolved;
+conflicting function implementations are ambiguous. A direct call affected by a
+compiler error cannot produce an exact relation.
 
 CT-INDEX-001B additionally emits method symbols for body-bearing method
 declarations and occurrence-level `references` relations for noncomputed method

@@ -965,6 +965,7 @@ export function extractFacts(
     declarations,
     methods,
     constCallables,
+    written,
     evidence,
     hasErrors,
     hasBindingErrors,
@@ -1176,6 +1177,20 @@ function collectSemanticDiagnosticFiles(
       referenceOwner = false,
     ): void {
       if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        if (
+          (ts.isIdentifier(callee) &&
+            (callee.text === 'describe' ||
+              callee.text === 'it' ||
+              callee.text === 'test')) ||
+          (ts.isPropertyAccessExpression(callee) &&
+            ts.isIdentifier(callee.expression) &&
+            (callee.expression.text === 'describe' ||
+              callee.expression.text === 'it' ||
+              callee.expression.text === 'test'))
+        ) {
+          add(file);
+        }
         if (callOwner) addDirectTarget(file, node.expression);
         if (referenceOwner)
           for (const argument of node.arguments) {

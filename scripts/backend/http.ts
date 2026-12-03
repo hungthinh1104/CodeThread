@@ -271,21 +271,32 @@ export function makeApi(
           }),
         );
       else if (e instanceof TraceError) {
-        const status =
-          e.code === 'ENTITY_NOT_FOUND' || e.code === 'SNAPSHOT_NOT_FOUND'
-            ? 404
-            : e.code === 'RESOURCE_LIMIT'
-              ? 413
-              : e.code === 'HASH_MISMATCH' || e.code === 'SOURCE_UNAVAILABLE'
-                ? 409
-                : 400;
-        send(
-          res,
-          status,
-          parseBackendErrorResponse({
-            error: { code: e.code, message: e.message },
-          }),
-        );
+        if (e.code === 'INVALID_FACTS') {
+          console.error('API trace integrity error', e);
+          send(
+            res,
+            500,
+            parseBackendErrorResponse({
+              error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
+            }),
+          );
+        } else {
+          const status =
+            e.code === 'ENTITY_NOT_FOUND' || e.code === 'SNAPSHOT_NOT_FOUND'
+              ? 404
+              : e.code === 'RESOURCE_LIMIT'
+                ? 413
+                : e.code === 'HASH_MISMATCH' || e.code === 'SOURCE_UNAVAILABLE'
+                  ? 409
+                  : 400;
+          send(
+            res,
+            status,
+            parseBackendErrorResponse({
+              error: { code: e.code, message: e.message },
+            }),
+          );
+        }
       } else {
         console.error('API error', e);
         send(

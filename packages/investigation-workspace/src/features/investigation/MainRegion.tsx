@@ -64,6 +64,7 @@ export type MainModel = {
     notes: AiSynthesisResponse | null;
     error: AiNotesError | null;
     onDraft: () => void;
+    onCancel: () => void;
     onExplainPath: (target: CodeSymbol, depth: number) => void;
   };
 };
@@ -278,6 +279,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             notes={model.ai.notes}
             error={model.ai.error}
             onDraft={model.ai.onDraft}
+            onCancel={model.ai.onCancel}
             onSelectEvidence={model.onSelectEvidence}
             onFollowSymbol={model.onFollowSymbol}
           />

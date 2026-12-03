@@ -194,7 +194,15 @@ export class BackendQueryService {
         );
         await protectSnapshotRead(db, snapshotId);
         const rows = await db`
-          SELECT f.path, f.content_hash, f.byte_length, o.bytes
+          SELECT
+            f.path,
+            f.content_hash,
+            f.byte_length,
+            CASE
+              WHEN f.byte_length <= 262144 AND o.byte_length <= 262144
+                THEN o.bytes
+              ELSE NULL
+            END AS bytes
           FROM codethread.snapshot_file f
           JOIN codethread.source_object o ON o.sha256 = f.content_hash
           WHERE f.snapshot_id = ${snapshotId} AND f.path = ${filePath}
@@ -205,6 +213,12 @@ export class BackendQueryService {
             404,
             'NOT_FOUND',
             'Snapshot source file not found',
+          );
+        if (Number(row.byte_length) > 262144 || row.bytes == null)
+          throw new ServiceError(
+            413,
+            'FILE_TOO_LARGE',
+            'Source file exceeds the 256 KiB full-file viewer limit.',
           );
         const bytes = Buffer.from(row.bytes as Uint8Array);
         if (bytes.byteLength > 262144)

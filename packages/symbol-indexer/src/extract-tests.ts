@@ -18,6 +18,7 @@ export interface TestExtractionContext {
   readonly declarations: ReadonlyMap<ts.FunctionDeclaration, CodeSymbol>;
   readonly methods: ReadonlyMap<ts.MethodDeclaration, CodeSymbol>;
   readonly constCallables: ReadonlyMap<ts.VariableDeclaration, CodeSymbol>;
+  readonly written: ReadonlySet<ts.Symbol>;
   readonly evidence: (
     file: ts.SourceFile,
     start: number,
@@ -103,19 +104,22 @@ function matchTestCall(node: ts.CallExpression): {
   callbackExpr?: ts.Expression | undefined;
 } | null {
   const expr = unwrapParens(node.expression);
-  // Pattern: it.each(...)(name, fn) or test.each(...)(name, fn)
+  // Pattern: it.each(...)(name, fn), it.skipIf(cond)(name, fn), describe.runIf(cond)(name, fn)
   if (
     ts.isCallExpression(expr) &&
     ts.isPropertyAccessExpression(expr.expression) &&
-    expr.expression.name.text === 'each' &&
+    (expr.expression.name.text === 'each' ||
+      expr.expression.name.text === 'skipIf' ||
+      expr.expression.name.text === 'runIf') &&
     ts.isIdentifier(expr.expression.expression)
   ) {
     const baseName = expr.expression.expression.text;
+    const isEach = expr.expression.name.text === 'each';
     if (TEST_NAMES.has(baseName)) {
       return {
         kind: 'test',
         baseName,
-        parameterized: true,
+        parameterized: isEach,
         titleExpr: node.arguments[0],
         callbackExpr: node.arguments[1],
       };
@@ -124,7 +128,7 @@ function matchTestCall(node: ts.CallExpression): {
       return {
         kind: 'suite',
         baseName,
-        parameterized: true,
+        parameterized: isEach,
         titleExpr: node.arguments[0],
         callbackExpr: node.arguments[1],
       };
@@ -222,6 +226,7 @@ function resolveProductionTarget(
       if (ts.isFunctionDeclaration(decl)) {
         const target = ctx.declarations.get(decl);
         if (!target) return null;
+        if (ctx.written.has(symbol)) return null;
         if (ctx.hasErrors(callNode) || ctx.hasBindingErrors(decl))
           return { status: 'unresolved', code: 'INVALID_BINDING' };
         return { status: 'exact', target };
@@ -438,7 +443,11 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
                         kind: 'mocks',
                         siteStart: node.getStart(file),
                         siteEnd: node.end,
-                        resolved: { status: 'exact', target },
+                        resolved:
+                          ctx.hasErrors(node) ||
+                          ctx.hasBindingErrors(methods[0]!)
+                            ? { status: 'unresolved', code: 'INVALID_BINDING' }
+                            : { status: 'exact', target },
                       });
                     }
                   }
