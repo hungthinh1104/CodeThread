@@ -1,18 +1,24 @@
 # CT-WORKSPACE-001B Investigation Workspace
 
-Status: implementation candidate on top of PR #38. This document authorizes one
-bounded local workspace; it does not authorize a general frontend, repository
-administration, public service, or deployment. Optional evidence-bound AI
-synthesis is disabled by default (`CT-AI-001`, `ADR-0010`, `ADR-0011`) and only
-renders the conditional `Notes` tab when explicitly opted in via environment
-variables.
+Status: local multi-screen investigation candidate (`CT-WORKSPACE-001B`,
+`ADR-0011`, `ADR-0013`, `ADR-0014`). This document governs one loopback-only
+workspace; it does not authorize remote deployment, multi-user administration,
+or public hosting. Optional evidence-bound AI synthesis is disabled by default
+(`CT-AI-001`, `ADR-0010`, `ADR-0011`) and only renders the conditional `Notes`
+tab when explicitly opted in via environment variables.
 
 ## User journey
 
-1. Choose a repository with an available successful scan.
-2. Choose a ready compiler project context within that pinned scan.
-3. Search the repository catalog or browse its paged file inventory.
-4. Inspect a source-backed declaration and its returned CALLS or REFERENCES.
+1. Register a local repository beneath `CODETHREAD_ALLOWED_REPO_ROOT` and queue
+   a scan in `/repositories`, or choose an already scanned repository
+   (`ADR-0014`).
+2. Choose a ready compiler project context within that pinned scan (root project
+   context is preferred by default).
+3. Search the project or repository catalog or browse its paged file inventory.
+4. Inspect a source-backed declaration (`Excerpt` or `SHA-256`-verified
+   `Full file` up to 256 KiB, `ADR-0014`), its returned `CALLS` or `REFERENCES`
+   (`Trace`), directed exact paths (`Paths`), static Jest/Vitest test traces
+   (`Tests`, `ADR-0013`), and optional evidence-bound AI notes (`Notes`).
 5. Open verified evidence and follow an exact declaration anchor. When several
    contexts contain the same anchor, choose the destination context.
 6. Use Back and Forward to restore the earlier scan, context, root, filters,
@@ -21,14 +27,15 @@ variables.
 The workspace reports scan state, per-file analysis, project status, semantic
 coverage, relation resolution, query truncation, and evidence availability as
 separate dimensions. It never treats a failed context, unsupported relation,
-omitted page, truncated graph, or missing excerpt as proof of absence. Source
-panels say “verified excerpt”; no API currently returns a complete source file.
+omitted page, truncated graph, or missing excerpt as proof of absence. Full-file
+reads re-verify retained `source_object` SHA-256 bytes and never substitute
+working-tree files.
 
 ## Screen composition
 
 ```text
 InvestigationScreen
-├── ScanContextHeader (repository, revision, scan state, change context)
+├── ScanContextHeader (repository, revision, scan state, screen nav)
 ├── WorkspaceShell
 │   ├── ExplorerRegion
 │   │   ├── ProjectContextPicker
@@ -36,15 +43,17 @@ InvestigationScreen
 │   │   ├── FileInventory + FilePager
 │   │   └── PerFileAnalysisStatus
 │   ├── MainRegion
-│   │   ├── SourceTraceTabs
-│   │   ├── VerifiedSourceExcerpt
-│   │   ├── RelationshipFilters
-│   │   ├── TraceProjection + RelationshipList
+│   │   ├── ViewTabs (Source | Trace | Paths | Tests | optional Notes)
+│   │   ├── SourcePanel (VerifiedExcerpt / VerifiedFullFile + context handoff)
+│   │   ├── TracePanel (RelationshipFilters + TraceGraph + RelationshipList + Unknowns)
+│   │   ├── PathsPanel (Target picker + directed exact paths)
+│   │   ├── TestsPanel (Reverse symbol tests + snapshot tests + static test trace)
+│   │   ├── NotesPanel (Conditional opt-in evidence-bound AI notes)
 │   │   └── CoverageAndTruncationNotices
 │   └── EvidenceInspector (desktop region, narrow-screen drawer)
 │       ├── EvidenceLocation + Hash
 │       ├── VerifiedExcerpt / UnavailableReason
-│       └── FollowContextChoice
+│       └── CopyReference
 └── KeyboardHistoryControls
 ```
 
@@ -99,12 +108,15 @@ browser entries leave the displayed context intact.
 
 The Next.js app is a loopback-only, same-origin presentation process. Its Route
 Handlers are a fixed adapter, not an application backend: they accept only the
-existing repository-list, scan-status, viewer-open, and viewer API operations;
-reject arbitrary URLs, paths, query parameters and redirects; cap JSON requests
-at 64 KiB and responses at 1 MiB; validate viewer responses with the public
-`@codethread/contracts` schemas; and return `Cache-Control: no-store` with typed
-errors. The server binds only to `127.0.0.1` and checks the configured exact
-Host and same Origin on state-changing requests.
+allowlisted repository/scan intake (`ADR-0014`), scan-status, viewer-open,
+viewer query, path, static test-trace (`ADR-0013`), full-file verified source
+(`ADR-0014`), and opt-in AI operations (`ADR-0011`); reject arbitrary URLs,
+paths, query parameters and redirects; cap JSON requests at 64 KiB (4 KiB for AI
+synthesis) and responses at 1 MiB (64 KiB for AI synthesis); validate responses
+with the public `@codethread/contracts` schemas and request correspondence
+checks; and return `Cache-Control: no-store` with typed errors. The server binds
+only to `127.0.0.1` and checks the configured exact Host and same Origin on
+state-changing requests.
 
 `CODETHREAD_API_TOKEN` is read only by server code. The BFF opens the existing
 per-scan ephemeral viewer using the backend API, validates that its returned
@@ -165,6 +177,6 @@ proving that requests never leave loopback. Screenshot evidence must be
 generated and retained as an inspectable artifact; merely defining screenshot
 helpers is not evidence.
 
-The slice remains a local investigation candidate. It does not claim full-file
-source display, complete analyzer coverage, improved comprehension, production
-security, or human approval.
+The slice remains a local investigation candidate. It does not claim complete
+analyzer coverage, improved comprehension, production/remote security, or
+independent human approval.

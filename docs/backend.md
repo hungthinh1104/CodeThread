@@ -84,6 +84,10 @@ pnpm build
 pnpm backend:start
 ```
 
+To launch both the backend and Investigation Workspace together, copy
+`.env.example` to `.env` (gitignored) and run `pnpm stack:start` (which loads
+`.env` automatically via Node `--env-file-if-exists=.env`).
+
 The SHA-256 build fingerprint covers raw bytes of the installed symbol-indexer
 and code-model JavaScript, the installed Zod runtime, TypeScript 6.0.3's
 compiler and standard-library files, and the Node version. Names are sorted and
@@ -112,12 +116,12 @@ reports API, database and worker readiness separately. One serial worker runs
 per backend process; the database lock prevents a second worker process from
 silently competing. This is not a team, multi-user or remote service.
 
-At most four symbol, graph-neighbor, path or evidence queries may be active per
-API instance. Further requests in those families receive 429
-`QUERY_CAPACITY_EXCEEDED` and can retry; health requests are not counted against
-this admission limit. This bounds concurrent symbol searches and snapshot
-hydration, but does not guarantee fairness or cancel work when a client
-disconnects.
+At most four symbol, graph-neighbor, path, evidence, full-file source, static
+test-trace, or AI snapshot-hydration queries may be active per API instance.
+Further requests in those families receive 429 `QUERY_CAPACITY_EXCEEDED` and can
+retry; health requests are not counted against this admission limit. This bounds
+concurrent symbol searches and snapshot hydration, but does not guarantee
+fairness or cancel work when a client disconnects.
 
 The worker holds its advisory lock and executes worker SQL on one dedicated
 PostgreSQL session. If the session closes, the worker stops and the backend
@@ -359,9 +363,12 @@ test opens a real partial PostgreSQL session in Chromium, checks
 CALLS/REFERENCES and source hashes, then reopens it after moving HEAD, removing
 the fixture repository and restarting the backend.
 
-Persisted test-case/test-step analysis is not exposed by the backend routes.
-Full graph/evidence queries currently hydrate and verify all facts/source bytes;
-only symbol search has a direct bounded SQL path. Authentication remains a
-single local bearer token. There is no remote deployment, automatic retention
-scheduler, general frontend rewrite or independent human semantic study. This
-candidate is not production approved.
+Static Jest/Vitest test-case/test-step facts are persisted inside
+`repository_snapshot.facts_json` and exposed via `POST .../tests`,
+`.../test-trace`, and `.../symbol-tests` (`ADR-0013`) without executing test
+code; standalone `getDiagnostics` and `relatedProductionSymbols` routes remain
+unexposed. Full graph, path, test-trace, and evidence queries currently hydrate
+and verify snapshot facts/source bytes; only symbol search has a direct bounded
+SQL path. Authentication remains a single local bearer token. There is no remote
+deployment, automatic retention scheduler, general frontend rewrite or
+independent human semantic study. This candidate is not production approved.

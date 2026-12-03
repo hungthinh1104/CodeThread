@@ -35,30 +35,34 @@ disposable PostgreSQL database and never commit credentials.
 
 Start the local backend and Investigation Workspace together with one command
 against a disposable loopback PostgreSQL 17 database (an ephemeral API token is
-generated in-memory if `CODETHREAD_API_TOKEN` is omitted):
+generated in-memory if `CODETHREAD_API_TOKEN` is omitted). Copy `.env.example`
+to `.env` (gitignored) — `pnpm stack:start` automatically loads `.env` via Node
+`--env-file-if-exists=.env`:
 
 ```sh
-export CODETHREAD_DATABASE_URL='postgres://codethread:...@127.0.0.1:5432/codethread'
-export CODETHREAD_ALLOWED_REPO_ROOT='/absolute/path/to/local/repos'
+cp .env.example .env
+# Edit .env with CODETHREAD_DATABASE_URL and CODETHREAD_ALLOWED_REPO_ROOT
 pnpm build && pnpm workspace:build
-pnpm stack:start -- --migrate
+pnpm stack:start --migrate
 ```
 
-Open `http://127.0.0.1:3000/` to investigate symbols (`/`), browse indexed
-repositories and scan history (`/repositories`), or inspect scan records and
-project artifacts (`/scans/[scanId]`). Repository registration and scan
-submission remain backend API operations (`docs/backend.md`), keeping the
-Investigation Workspace BFF strictly read-only for repository and scan records.
-To run the two processes separately, start the backend with `pnpm backend:start`
-and in a second terminal set `CODETHREAD_API_TOKEN` to the same token and run
-`pnpm workspace:dev` (defaults to IPv4 loopback port 8765).
+Open `http://127.0.0.1:3000/` to investigate symbols (`/`), register local
+repositories beneath `CODETHREAD_ALLOWED_REPO_ROOT` and queue scans
+(`/repositories`), or monitor/cancel scan runs and inspect project/file
+artifacts (`/scans/[scanId]`, `ADR-0014`). To run the two processes separately,
+start the backend with `pnpm backend:start` and in a second terminal set
+`CODETHREAD_API_TOKEN` to the same token and run `pnpm workspace:dev` (defaults
+to IPv4 loopback port 8765).
 
-The Workspace shows project-scoped static relationships, scan coverage and
-verified source excerpts. See its
-[scope and dependency risk](docs/design/investigation-workspace.md).
+The Workspace shows project-scoped static relationships (`Trace`), directed
+exact symbol paths (`Paths`), static Jest/Vitest test traces (`Tests`,
+`ADR-0013`), scan coverage, and verified source excerpts or full committed files
+(`Excerpt` / `Full file` toggle, `SHA-256` verified, 256 KiB cap, `ADR-0014`).
+See its [scope and dependency risk](docs/design/investigation-workspace.md).
 
 Optional evidence-bound AI notes (`Notes` tab) stay disabled by default. To opt
-in with Gemini (default model `gemini-2.5-flash`), set these variables before
+in with local Ollama (default loopback endpoint) or remote Gemini (default model
+`gemini-2.5-flash`), uncomment the AI variables in `.env` or export them before
 starting the stack (never commit keys):
 
 ```sh
@@ -163,13 +167,18 @@ returned immutable facts and verified source reader are passed to
 facts, then call `neighbors`, `paths` and `sourceEvidence` with their existing
 snapshot-scoped contracts. `readFile` returns a defensive byte copy.
 
-This slice recognizes named function declarations with bodies and direct
-identifier calls, including local calls, named relative import aliases and
-recursion. It also emits narrowly scoped `REFERENCES` facts when a noncomputed
-method property is passed directly as a call argument and the compiler selects
-one source method declaration. These facts carry exact source evidence and do
-not claim a call, successful handler registration or runtime execution. Computed
-access, accessors, overloads, ambiguous or unavailable targets, and unsupported
+This slice recognizes named function declarations with bodies, module-scope
+`const` arrow/function-expression callables (`ADR-0012`), direct identifier
+calls (including local calls, named relative import aliases and recursion), and
+bounded class-method property calls (`receiver.method()`, `this.method()` when
+TypeChecker proves a single body-bearing `MethodDeclaration` in a class). It
+also emits narrowly scoped `REFERENCES` facts when a noncomputed method property
+is passed directly as a call argument and the compiler selects one source method
+declaration, plus optional static Jest/Vitest test-case/step/link extraction
+(`ADR-0013`) without executing repository code. These facts carry exact source
+evidence and do not claim dynamic dispatch, successful handler registration, or
+runtime execution/pass status. Computed access, accessors, unions, overloads,
+ambiguous or unavailable targets, mutable `let` callables, and unsupported
 owners remain explicit unknowns. Path and neighbor queries include `CALLS` by
 default; callers must select relation kinds to traverse references. Limits, the
 compiler profile, ownership rules and error behavior are documented in the
