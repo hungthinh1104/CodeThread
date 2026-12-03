@@ -6,6 +6,7 @@ import type {
 import type { AiConfig } from './config.ts';
 import { AiError } from './errors.ts';
 import { buildAiPrompt, hashAiContextPacket } from './packet.ts';
+import { decodeAiModelAliases } from './prompt-codec.ts';
 import { createAiProviderFromConfig } from './providers.ts';
 import type { AiProvider, FetchLike } from './providers.ts';
 import { verifyAiModelOutput } from './verifier.ts';
@@ -69,7 +70,8 @@ export function createAiSynthesizer(
         userPrompt: prompt.userPrompt,
         ...(callOptions?.signal ? { signal: callOptions.signal } : {}),
       });
-      return verifyAiModelOutput(request, rawOutput, {
+      const decodedOutput = decodeAiModelAliases(rawOutput, prompt.aliases);
+      return verifyAiModelOutput(request, decodedOutput, {
         provider: provider.kind,
         model: provider.model,
         packetHash,

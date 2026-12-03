@@ -245,7 +245,7 @@ export function useWorkspaceController() {
     explorer.filterByFilePath(file.path);
     ws.reportWorkspaceError(null);
     ws.setWorkspaceNotice(
-      'Full-file source is not available; matching declarations are shown from verified snapshot evidence.',
+      'Filtered declarations for this file; select a symbol to view excerpts or switch to Full file.',
     );
   }
 

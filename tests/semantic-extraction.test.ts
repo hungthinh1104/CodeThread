@@ -300,8 +300,8 @@ describe('CT-INDEX-001A semantic extraction', () => {
     ],
     ['optional invocation', 'function a() {} function run() { a?.(); }'],
     [
-      'function expression target',
-      'const a = () => {}; function run() { a(); }',
+      'mutable function expression target',
+      'let a = () => {}; function run() { a(); }',
     ],
     ['default import', "import a from './b.js'; function run() { a(); }"],
   ])(
@@ -920,5 +920,184 @@ describe('CT-INDEX-001A semantic extraction', () => {
       status: 'available',
       text: 'export function recurse() { recurse(); }',
     });
+  }, 15000);
+
+  it('resolves bounded class-method property calls and this.method() calls with exact evidence', async () => {
+    const repo = sourceFile(
+      'models/store.ts',
+      [
+        'export class TodoStore {',
+        '  findAll(userId: string) { return this.normalize(userId); }',
+        '  normalize(value: string) { return value.trim(); }',
+        '}',
+        'export const todoStore = new TodoStore();',
+        '',
+      ].join('\n'),
+    );
+    const controller = sourceFile(
+      'controllers/todo.ts',
+      [
+        "import { todoStore } from '../models/store.js';",
+        'export class TodoController {',
+        '  list(userId: string) {',
+        '    return todoStore.findAll(userId);',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const result = await analyzeManifest({
+      repositoryId,
+      compilerOptions: COMPILER_PROFILE,
+      files: [repo, controller],
+    });
+    const listMethod = result.facts.symbols.find(
+      (s) => s.kind === 'method' && s.name === 'list',
+    )!;
+    const findAllMethod = result.facts.symbols.find(
+      (s) => s.kind === 'method' && s.name === 'findAll',
+    )!;
+    const normalizeMethod = result.facts.symbols.find(
+      (s) => s.kind === 'method' && s.name === 'normalize',
+    )!;
+    const listCall = result.facts.relations.find(
+      (r) => r.kind === 'calls' && r.sourceSymbolId === listMethod.id,
+    )!;
+    const thisCall = result.facts.relations.find(
+      (r) => r.kind === 'calls' && r.sourceSymbolId === findAllMethod.id,
+    )!;
+    expect(listCall.resolution).toMatchObject({
+      status: 'exact',
+      targetId: findAllMethod.id,
+    });
+    expect(thisCall.resolution).toMatchObject({
+      status: 'exact',
+      targetId: normalizeMethod.id,
+    });
+    expect(result.source.readEvidence(listCall.siteEvidenceId)).toMatchObject({
+      status: 'available',
+      text: 'todoStore.findAll(userId)',
+    });
+    expect(result.source.readEvidence(thisCall.siteEvidenceId)).toMatchObject({
+      status: 'available',
+      text: 'this.normalize(userId)',
+    });
+    expect(result.facts.coverageByCapability['property_calls.v1']).toBe(
+      'partial',
+    );
+  }, 15000);
+
+  it('keeps union, overloaded, accessor, optional, computed, and object-literal property calls non-exact', async () => {
+    const source = [
+      'class Alpha { run() {} }',
+      'class Beta { run() {} }',
+      'class Overloaded {',
+      '  work(x: string): void;',
+      '  work(x: number): void;',
+      '  work(x: string | number) {}',
+      '  get fn() { return () => {}; }',
+      '}',
+      'const obj = { ping() {} };',
+      'export function driver(u: Alpha | Beta, o: Overloaded, maybe?: Alpha) {',
+      '  u.run();',
+      '  o.work("a");',
+      '  o.fn();',
+      '  maybe?.run();',
+      '  o["work"]("a");',
+      '  obj.ping();',
+      '}',
+      '',
+    ].join('\n');
+    const result = await analyzeManifest({
+      repositoryId,
+      compilerOptions: COMPILER_PROFILE,
+      files: [sourceFile('adversarial-props.ts', source)],
+    });
+    const byText = new Map(
+      result.facts.observations.map((obs) => {
+        const ev = result.source.readEvidence(obs.evidenceId);
+        return [ev.status === 'available' ? ev.text : '', obs];
+      }),
+    );
+    expect(byText.get('u.run()')?.status).toBe('ambiguous');
+    expect(byText.get('o.work("a")')?.status).toBe('unsupported');
+    expect(byText.get('o.fn()')?.status).toBe('unsupported');
+    expect(byText.get('maybe?.run()')?.status).toBe('unsupported');
+    expect(byText.get('o["work"]("a")')?.status).toBe('unsupported');
+    expect(byText.get('obj.ping()')?.status).toBe('unsupported');
+    expect(
+      result.facts.relations.every((r) => r.resolution.status !== 'exact'),
+    ).toBe(true);
+  }, 15000);
+
+  it('indexes top-level const arrow and function-expression callables as owners and targets while rejecting mutable and nested callbacks', async () => {
+    const lib = sourceFile(
+      'lib.ts',
+      [
+        'export const formatLabel = (name: string) => name.trim();',
+        'export const buildEntry = function (name: string) {',
+        '  return formatLabel(name);',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const app = sourceFile(
+      'app.ts',
+      [
+        "import { buildEntry } from './lib.js';",
+        'let mutableArrow = () => 1;',
+        'export const main = () => {',
+        '  const nested = () => buildEntry("nested");',
+        '  mutableArrow();',
+        '  return buildEntry("top");',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const result = await analyzeManifest({
+      repositoryId,
+      compilerOptions: COMPILER_PROFILE,
+      files: [lib, app],
+    });
+    const formatSym = result.facts.symbols.find(
+      (s) => s.name === 'formatLabel',
+    )!;
+    const buildSym = result.facts.symbols.find((s) => s.name === 'buildEntry')!;
+    const mainSym = result.facts.symbols.find((s) => s.name === 'main')!;
+    expect(formatSym.kind).toBe('function');
+    expect(buildSym.kind).toBe('function');
+    expect(mainSym.kind).toBe('function');
+    expect(
+      result.facts.symbols.find((s) => s.name === 'mutableArrow'),
+    ).toBeUndefined();
+    expect(
+      result.facts.symbols.find((s) => s.name === 'nested'),
+    ).toBeUndefined();
+
+    const byText = new Map(
+      result.facts.observations.map((obs) => {
+        const ev = result.source.readEvidence(obs.evidenceId);
+        return [ev.status === 'available' ? ev.text : '', obs];
+      }),
+    );
+    expect(byText.get('formatLabel(name)')).toMatchObject({
+      ownerId: buildSym.id,
+      status: 'exact',
+    });
+    expect(byText.get('buildEntry("top")')).toMatchObject({
+      ownerId: mainSym.id,
+      status: 'exact',
+    });
+    expect(byText.get('mutableArrow()')).toMatchObject({
+      ownerId: mainSym.id,
+      status: 'unsupported',
+    });
+    expect(byText.get('buildEntry("nested")')).toMatchObject({
+      ownerId: null,
+      status: 'unsupported',
+    });
+    expect(result.facts.coverageByCapability['arrow_functions.v1']).toBe(
+      'partial',
+    );
   }, 15000);
 });

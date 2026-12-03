@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { useState } from 'react';
 import type { RepositoryItem } from '../investigation/types.ts';
 import type { HealthStatus, ScanRecord } from '../shared/admin-api.ts';
 import { ScanStateBadge } from '../shared/StatusChrome.tsx';
@@ -22,11 +25,16 @@ type Props = {
   scans: ScanRecord[];
   scansLoading: boolean;
   scansError: string | null;
+  scanPending?: boolean;
+  scanSubmitError?: string | null;
+  scanNotice?: string | null;
+  onQueueScan?: (repoId: string, revision: string) => void;
   onReloadScans: (repoId: string) => void;
 };
 
 export function RepositoryScansPanel(props: Props) {
   const { selectedRepo } = props;
+  const [revisionInput, setRevisionInput] = useState('HEAD');
   return (
     <main className="region main-region" aria-labelledby="repo-detail-heading">
       <div className="main-heading pane-header">
@@ -36,10 +44,8 @@ export function RepositoryScansPanel(props: Props) {
           </h2>
           {selectedRepo ? (
             <p className="selected-symbol">
-              <span className="symbol-kind-tag">
-                Gen {selectedRepo.generation}
-              </span>
-              <code>{selectedRepo.id}</code>
+              <span>Generation {selectedRepo.generation}</span>
+              <code title={selectedRepo.id}>{selectedRepo.id.slice(0, 8)}</code>
             </p>
           ) : (
             <p className="muted">
@@ -78,12 +84,62 @@ export function RepositoryScansPanel(props: Props) {
                 </p>
               ) : null}
 
+              {props.onQueueScan ? (
+                <section
+                  className="admin-panel"
+                  aria-labelledby="queue-scan-heading"
+                >
+                  <h3 id="queue-scan-heading">Run scan</h3>
+                  <form
+                    className="inline-scan-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const rev = revisionInput.trim() || 'HEAD';
+                      props.onQueueScan?.(selectedRepo.id, rev);
+                    }}
+                  >
+                    <label
+                      className="field-label"
+                      htmlFor="scan-revision-input"
+                    >
+                      Revision
+                    </label>
+                    <input
+                      id="scan-revision-input"
+                      type="text"
+                      maxLength={1024}
+                      value={revisionInput}
+                      onChange={(event) => setRevisionInput(event.target.value)}
+                      placeholder="HEAD or commit SHA"
+                      disabled={props.scanPending}
+                    />
+                    <button
+                      className="btn-primary"
+                      type="submit"
+                      disabled={props.scanPending}
+                    >
+                      {props.scanPending ? 'Queuing…' : 'Run scan'}
+                    </button>
+                  </form>
+                  {props.scanNotice ? (
+                    <p className="notice" role="status">
+                      {props.scanNotice}
+                    </p>
+                  ) : null}
+                  {props.scanSubmitError ? (
+                    <p className="notice error" role="alert">
+                      {props.scanSubmitError}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
               <section
                 className="admin-panel"
                 aria-labelledby="scan-history-heading"
               >
                 <div className="section-heading-row">
-                  <h3 id="scan-history-heading">Recent scans (up to 25)</h3>
+                  <h3 id="scan-history-heading">Recent scans</h3>
                   <button
                     className="btn-ghost"
                     type="button"
@@ -159,8 +215,8 @@ export function RepositoryScansPanel(props: Props) {
                   </ol>
                 ) : !props.scansLoading && !props.scansError ? (
                   <p className="empty-state">
-                    No scans recorded for this repository yet. Submit a scan via
-                    the local backend API to produce a pinned snapshot.
+                    No scans recorded for this repository yet. Run a scan above
+                    to produce a pinned snapshot.
                   </p>
                 ) : null}
               </section>

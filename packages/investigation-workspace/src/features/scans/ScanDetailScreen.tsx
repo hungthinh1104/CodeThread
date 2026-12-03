@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { ApiFailure } from '../investigation/api.ts';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import {
+  cancelAdminScan,
+  readRepositoryDetail,
   readScanDetail,
   readScanFiles,
   readScanProjects,
@@ -42,8 +45,11 @@ function isScanActive(record: ScanRecord | null): boolean {
 export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const { theme, setTheme } = useStandaloneTheme();
   const [scan, setScan] = useState<ScanRecord | null>(null);
+  const [repoLabel, setRepoLabel] = useState<string | null>(null);
   const [scanLoading, setScanLoading] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [cancelPending, setCancelPending] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [pollPaused, setPollPaused] = useState(false);
   const [pollEpoch, setPollEpoch] = useState(0);
 
@@ -58,6 +64,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const [filesError, setFilesError] = useState<string | null>(null);
 
   const scanGen = useRef(0);
+  const cancelGen = useRef(0);
   const artifactsGen = useRef(0);
   const filesGen = useRef(0);
   const scanInFlight = useRef(false);
@@ -126,15 +133,43 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
     void fetchScan(false);
   }
 
+  async function handleCancelScan() {
+    const gen = ++cancelGen.current;
+    setCancelPending(true);
+    setCancelError(null);
+    try {
+      await cancelAdminScan(scanId);
+      if (gen !== cancelGen.current) return;
+      await fetchScan(false);
+    } catch (error) {
+      if (gen !== cancelGen.current) return;
+      setCancelError(errorMessage(error));
+      if (error instanceof ApiFailure && error.status === 409) {
+        void fetchScan(false);
+      }
+    } finally {
+      if (gen === cancelGen.current) setCancelPending(false);
+    }
+  }
+
   useEffect(() => {
+    ++cancelGen.current;
     setScan(null);
+    setScanError(null);
+    setCancelPending(false);
+    setCancelError(null);
     setProjects([]);
+    setProjectsLoading(false);
+    setProjectsError(null);
     setFiles(null);
+    setFilesLoading(false);
+    setFilesError(null);
     setFilesOffset(0);
     setPollPaused(false);
     void fetchScan(false);
     return () => {
       ++scanGen.current;
+      ++cancelGen.current;
       ++artifactsGen.current;
       ++filesGen.current;
       scanInFlight.current = false;
@@ -218,6 +253,24 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   }, [isActiveState, scanId, pollEpoch]);
 
   useEffect(() => {
+    if (!scan) {
+      setRepoLabel(null);
+      return;
+    }
+    let cancelled = false;
+    void readRepositoryDetail(scan.repository_id)
+      .then(({ repository }) => {
+        if (!cancelled) setRepoLabel(repository.label);
+      })
+      .catch(() => {
+        if (!cancelled) setRepoLabel(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scan?.repository_id]);
+
+  useEffect(() => {
     if (!scan) return;
     if (
       scan.state === 'succeeded' ||
@@ -238,6 +291,12 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
         context={
           scan ? (
             <>
+              {repoLabel ? (
+                <>
+                  <strong>{repoLabel}</strong>
+                  <span aria-hidden="true">·</span>
+                </>
+              ) : null}
               <code>{scan.revision_selector}</code>
               {scan.git_commit_oid ? (
                 <>
@@ -260,6 +319,16 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
             >
               Refresh
             </button>
+            {isActiveState ? (
+              <button
+                className="btn-subtle"
+                type="button"
+                disabled={cancelPending}
+                onClick={() => void handleCancelScan()}
+              >
+                {cancelPending ? 'Cancelling…' : 'Cancel scan'}
+              </button>
+            ) : null}
             {scan?.state === 'succeeded' ? (
               <Link
                 className="btn-link btn-primary"
@@ -292,6 +361,11 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                 </button>
               </div>
             ) : null}
+            {cancelError ? (
+              <p className="notice error" role="alert">
+                {cancelError}
+              </p>
+            ) : null}
             {scan ? (
               <>
                 <div className="scan-status-banner">
@@ -312,7 +386,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   <div className="scan-actions">
                     <span className="muted small" role="status">
                       {pollPaused
-                        ? 'Automatic polling paused after repeated errors. Select Retry status check to resume.'
+                        ? 'Automatic polling paused after repeated errors. Select Refresh to resume.'
                         : 'Polling status automatically while active…'}
                     </span>
                   </div>
@@ -326,6 +400,14 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   </div>
                 ) : null}
                 <dl className="evidence-meta">
+                  {repoLabel ? (
+                    <div>
+                      <dt>Repository</dt>
+                      <dd>
+                        <strong>{repoLabel}</strong>
+                      </dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dt>Scan ID</dt>
                     <dd>

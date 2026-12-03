@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { NotesPanel } from './NotesPanel.tsx';
 import { PathsPanel } from './PathsPanel.tsx';
 import { SourcePanel } from './SourcePanel.tsx';
+import { TestsPanel } from './TestsPanel.tsx';
 import { TracePanel } from './TracePanel.tsx';
 import type { AiNotesError } from './useAiNotes.ts';
 import type {
@@ -26,14 +27,16 @@ export type MainModel = {
   graphLoading: boolean;
   graphError: string | null;
   session: SessionProjection | null;
-  activeView: 'source' | 'trace' | 'paths' | 'notes';
+  activeView: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
   selectedRelationId: string | null;
   contextCandidates: FollowContextProjection['candidates'];
   contextSearchLoading: boolean;
   contextSearchMessage: string | null;
-  onViewChange: (view: 'source' | 'trace' | 'paths' | 'notes') => void;
+  onViewChange: (
+    view: 'source' | 'trace' | 'paths' | 'tests' | 'notes',
+  ) => void;
   onRelationKindsChange: (value: ('calls' | 'references')[]) => void;
   onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') => void;
   onSelectEvidence: (
@@ -61,6 +64,7 @@ export type MainModel = {
     notes: AiSynthesisResponse | null;
     error: AiNotesError | null;
     onDraft: () => void;
+    onCancel: () => void;
     onExplainPath: (target: CodeSymbol, depth: number) => void;
   };
 };
@@ -70,6 +74,31 @@ type Props = {
   headingRef: RefObject<HTMLHeadingElement | null>;
   model: MainModel;
 };
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  'declarations.v1': 'Declarations',
+  'relationships.v1': 'Relationships',
+  'named_functions.v1': 'Named functions',
+  'direct_calls.v1': 'Direct calls',
+  'imports.v1': 'Imports',
+  'references.v1': 'Method references',
+  'property_calls.v1': 'Property calls',
+  'arrow_functions.v1': 'Arrow callables',
+  'test_behavior.v1': 'Static tests',
+  'decorators.v1': 'Decorators',
+  'framework_wiring.v1': 'Framework wiring',
+  'constructors.v1': 'Constructors',
+};
+
+function formatCapabilityName(key: string): string {
+  return (
+    CAPABILITY_LABELS[key] ?? key.replace(/\.v\d+$/, '').replace(/_/g, ' ')
+  );
+}
+
+function formatCapabilityStatus(status: string): string {
+  return status.replace(/_/g, ' ');
+}
 
 export function MainRegion({ inert, headingRef, model }: Props) {
   const root = model.selected;
@@ -105,10 +134,11 @@ export function MainRegion({ inert, headingRef, model }: Props) {
           onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
-            const order: readonly ('source' | 'trace' | 'paths' | 'notes')[] =
-              model.ai.aiStatus.enabled
-                ? ['source', 'trace', 'paths', 'notes']
-                : ['source', 'trace', 'paths'];
+            const order: readonly (
+              'source' | 'trace' | 'paths' | 'tests' | 'notes'
+            )[] = model.ai.aiStatus.enabled
+              ? ['source', 'trace', 'paths', 'tests', 'notes']
+              : ['source', 'trace', 'paths', 'tests'];
             const currentIndex = order.indexOf(model.activeView);
             const nextIndex =
               event.key === 'ArrowRight'
@@ -152,6 +182,17 @@ export function MainRegion({ inert, headingRef, model }: Props) {
           >
             Paths
           </button>
+          <button
+            id="tests-tab"
+            type="button"
+            role="tab"
+            aria-selected={model.activeView === 'tests'}
+            aria-controls="tests-panel"
+            tabIndex={model.activeView === 'tests' ? 0 : -1}
+            onClick={() => model.onViewChange('tests')}
+          >
+            Tests
+          </button>
           {model.ai.aiStatus.enabled ? (
             <button
               id="notes-tab"
@@ -172,6 +213,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
         <div className="main-content">
           <SourcePanel
             hidden={model.activeView !== 'source'}
+            scope={model.scope}
             root={root}
             evidence={model.evidence}
             evidenceLoading={model.evidenceLoading}
@@ -213,6 +255,14 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onExplainPath={model.ai.onExplainPath}
           />
 
+          <TestsPanel
+            hidden={model.activeView !== 'tests'}
+            scope={model.scope}
+            selected={root}
+            onSelectEvidence={model.onSelectEvidence}
+            onFollowSymbol={model.onFollowSymbol}
+          />
+
           <NotesPanel
             hidden={model.activeView !== 'notes'}
             aiStatus={model.ai.aiStatus}
@@ -229,6 +279,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             notes={model.ai.notes}
             error={model.ai.error}
             onDraft={model.ai.onDraft}
+            onCancel={model.ai.onCancel}
             onSelectEvidence={model.onSelectEvidence}
             onFollowSymbol={model.onFollowSymbol}
           />
@@ -240,8 +291,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
                 {Object.entries(model.session.coverageByCapability).map(
                   ([capability, status]) => (
                     <li key={capability}>
-                      <code>{capability}</code>
-                      <span>{status}</span>
+                      <span title={capability}>
+                        {formatCapabilityName(capability)}
+                      </span>
+                      <span>{formatCapabilityStatus(status)}</span>
                     </li>
                   ),
                 )}

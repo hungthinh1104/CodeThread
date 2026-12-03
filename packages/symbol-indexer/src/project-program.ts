@@ -10,7 +10,12 @@ import {
 import { parseProjectConfig } from './project-config.js';
 import { prepareProjectEnvironment } from './project-input.js';
 import { libraries } from './compiler-libraries.js';
-import type { WorkerInput } from './protocol.js';
+import { analyzerBuildHash } from './analyzer-build.js';
+import type {
+  SessionAnalyzeRequest,
+  SessionInitInput,
+  WorkerInput,
+} from './protocol.js';
 
 const defaultOptions: ts.CompilerOptions = {
   target: ts.ScriptTarget.ES2023,
@@ -169,4 +174,172 @@ export function buildCompilerProgram(input: WorkerInput) {
     program = ts.createProgram(roots, options, host);
   }
   return { program, buildHash: pinned.buildHash, dispose };
+}
+
+export interface SessionProgramCache {
+  readonly buildHash: string;
+  readonly files: readonly PreparedFile[];
+  buildContextProgram(request: SessionAnalyzeRequest): {
+    program: ts.Program;
+    buildHash: string;
+    dispose: () => void;
+  };
+  dispose(): void;
+}
+
+/** Reuses verified source/metadata decoding, compiler libs, and parsed ASTs across one repository session. */
+export function createSessionProgramCache(
+  init: SessionInitInput,
+): SessionProgramCache {
+  const sources = init.files.map(decode);
+  const metadata = init.metadata.map(decode);
+  const workspaces = prepareProjectEnvironment({
+    files: [],
+    metadata,
+    workspacePackages: init.workspacePackages,
+  }).workspacePackages;
+  const allInputs = [...sources, ...metadata];
+  const baseFs = createProjectFilesystem(allInputs, workspaces);
+  const buildHash = analyzerBuildHash();
+  const snapshots = new Map<string, ts.IScriptSnapshot>();
+  for (const [path, text] of baseFs.files) {
+    snapshots.set(path, ts.ScriptSnapshot.fromString(text));
+  }
+  const libCache = new Map<
+    string,
+    { files: Map<string, string>; snapshots: Map<string, ts.IScriptSnapshot> }
+  >();
+  const configCache = new Map<string, ReturnType<typeof parseProjectConfig>>();
+  const registry = ts.createDocumentRegistry(true, PROJECT_SOURCE_ROOT);
+  let retainedService: ts.LanguageService | undefined;
+
+  function getLibraries(requested: readonly string[]) {
+    const key = [...requested].sort().join('\0');
+    let cached = libCache.get(key);
+    if (!cached) {
+      const loaded = libraries(requested, buildHash);
+      const libSnapshots = new Map<string, ts.IScriptSnapshot>();
+      for (const [path, text] of loaded.files) {
+        libSnapshots.set(path, ts.ScriptSnapshot.fromString(text));
+      }
+      cached = { files: loaded.files, snapshots: libSnapshots };
+      libCache.set(key, cached);
+    }
+    return cached;
+  }
+
+  function getConfig(configPath: string) {
+    let cached = configCache.get(configPath);
+    if (!cached) {
+      cached = parseProjectConfig(baseFs, configPath);
+      configCache.set(configPath, cached);
+    }
+    return cached;
+  }
+
+  return {
+    buildHash,
+    files: init.files,
+    buildContextProgram(request: SessionAnalyzeRequest) {
+      const configured = request.configPath
+        ? getConfig(request.configPath)
+        : undefined;
+      if (configured && (configured.diagnostics.length || !configured.parsed))
+        throw new AnalysisError(
+          'INVALID_COMPILER_OPTIONS',
+          'Pinned project configuration is invalid',
+        );
+      const options = configured?.parsed?.options ?? defaultOptions;
+      const roots = request.rootPaths.map(
+        (path) => PROJECT_SOURCE_ROOT + '/' + path,
+      );
+      const requestedLibs = options.lib ?? [ts.getDefaultLibFileName(options)];
+      const pinned = getLibraries(requestedLibs);
+      const filesystem = createProjectFilesystem(
+        allInputs,
+        workspaces,
+        pinned.files,
+      );
+      const defaultLibrary = () =>
+        PROJECT_LIBRARY_ROOT + '/' + ts.getDefaultLibFileName(options);
+      const parsedRefCache = new Map<
+        string,
+        ts.ParsedCommandLine | undefined
+      >();
+      const getParsedCommandLine = (path: string) => {
+        if (!parsedRefCache.has(path)) {
+          const normalized = path.startsWith(PROJECT_SOURCE_ROOT + '/')
+            ? path.slice(PROJECT_SOURCE_ROOT.length + 1)
+            : path;
+          parsedRefCache.set(
+            path,
+            configCache.has(normalized)
+              ? configCache.get(normalized)!.parsed
+              : parseProjectConfig(filesystem, path).parsed,
+          );
+        }
+        return parsedRefCache.get(path);
+      };
+      const host: ts.LanguageServiceHost &
+        Pick<
+          ts.WatchCompilerHost<ts.BuilderProgram>,
+          'useSourceOfProjectReferenceRedirect'
+        > = {
+        ...filesystem.host,
+        getCompilationSettings: () => ({ ...options, noEmit: true }),
+        useCaseSensitiveFileNames: () => true,
+        getScriptFileNames: () => roots,
+        getScriptVersion: () => '1',
+        getScriptSnapshot(path) {
+          const canonical = filesystem.canonical(path);
+          const cached =
+            snapshots.get(canonical) ?? pinned.snapshots.get(canonical);
+          if (cached) return cached;
+          const text = filesystem.host.readFile(path);
+          return text === undefined
+            ? undefined
+            : ts.ScriptSnapshot.fromString(text);
+        },
+        getDefaultLibFileName: defaultLibrary,
+        readDirectory: (path, extensions, excludes, includes, depth) => [
+          ...filesystem.host.readDirectory(
+            path,
+            extensions ?? ['.ts'],
+            excludes,
+            includes ?? ['**/*'],
+            depth,
+          ),
+        ],
+        getProjectReferences: () =>
+          configured?.parsed?.projectReferences ??
+          request.referencePaths.map((path) => ({
+            path: PROJECT_SOURCE_ROOT + '/' + path,
+          })),
+        getParsedCommandLine,
+        useSourceOfProjectReferenceRedirect: () => true,
+      };
+      const service = ts.createLanguageService(host, registry);
+      const program = service.getProgram();
+      if (retainedService) {
+        retainedService.dispose();
+        retainedService = undefined;
+      }
+      if (!program) {
+        service.dispose();
+        throw new AnalysisError(
+          'ANALYSIS_FAILED',
+          'Project compiler returned no program',
+        );
+      }
+      // Keep this service alive until the next context acquires shared ASTs from the registry.
+      retainedService = service;
+      return { program, buildHash, dispose: () => {} };
+    },
+    dispose() {
+      if (retainedService) {
+        retainedService.dispose();
+        retainedService = undefined;
+      }
+    },
+  };
 }

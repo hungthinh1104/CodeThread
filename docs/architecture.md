@@ -40,9 +40,10 @@ acquisition; `scripts/investigate.ts` owns CLI arguments, source selection
 display and in-memory session orchestration. The API validates contracts rather
 than exposing database rows. UI uses contracts/API rather than the database. The
 scoped CT-WORKSPACE-001B Investigation Workspace adds one local Next.js package
-with a thin same-origin BFF for session and transport security only; it has no
-database, acquisition, scan, graph, or evidence semantics. This does not open
-the general frontend or scan-management product gates.
+with a thin same-origin loopback BFF for session, transport security, and local
+repository/scan intake (`ADR-0014`); it has no database, acquisition, graph, or
+evidence semantics. This remains strictly loopback-only and does not authorize
+remote deployment or multi-user administration.
 
 `arch:check` checks source imports/re-exports, literal dynamic imports,
 import-type references, declared dependencies, package cycles and public-root
@@ -745,9 +746,11 @@ order for paths/keys and numeric UTF-16 offsets. A continuation must match the
 normalized request scope/filter and the final returned tuple. Diagnostic
 ordering uses its explicit path, or empty path/offset zero for source-free
 diagnostics. These guards prevent invalid pagination positions; complete SQL
-coverage remains specific to the implemented routes described below; the
-test-oriented contracts are reusable but are not exposed by the persistent
-backend yet.
+coverage remains specific to the implemented routes described below. Static
+test-trace queries (`listTests`, `getTestTrace`, `findTestsForSymbol`) are
+persisted in `repository_snapshot.facts_json` and exposed through the persistent
+backend (`ADR-0013`), while `getDiagnostics` and standalone
+`relatedProductionSymbols` remain unexposed over HTTP.
 
 Neighbor result validation uses bounded breadth-first reachability in the
 requested direction. Edges come from an expanded frontier (distance < applied
@@ -777,14 +780,17 @@ copies and excerpts.
 | FindSymbolPaths             | Snapshot/from/to, `relationKinds` defaults to `[calls]`; directed depth 2 (max 5), ≤200 visited nodes, ≤20 paths | Deterministic bounded search over exact outgoing relations of selected kinds, with per-path visited symbols and a global work budget of 10000 examined relations. Return paths as symbol/relation ID sequences with support dictionaries and explicit edge kinds. No repeated symbol within a path; a root-to-itself path may contain zero edges. Hitting depth/work/result budgets is explicit. |
 
 The persistent backend implements repository/scan management, symbol search,
-graph-neighbor/path and source-evidence routes. Symbol search uses an immutable
-read projection; graph/evidence routes hydrate and verify the snapshot before
-calling `trace-engine`. Test-oriented queries remain package contracts without
-persisted test tables or API routes. Do not treat this partial API as completion
-of the broader CT-INDEX-001 scope. Add no unbounded recursive query: an outer
-LIMIT alone need not bound recursive work, sorting or joins. Cap each frontier,
-total examined relations, rows, depth and statement duration; report
-QUERY_TIMEOUT instead of presenting an interrupted result as complete.
+verified full-file source reads (`ADR-0014`), graph-neighbor/path, static
+test-trace (`ADR-0013`), source-evidence, and opt-in AI synthesis (`CT-AI-001`)
+routes. Symbol search uses an immutable read projection; graph, path,
+test-trace, evidence, and AI context routes hydrate and verify the snapshot
+before calling `trace-engine`. Static test facts are persisted inside
+`repository_snapshot.facts_json` without dedicated normalized test tables yet.
+Do not treat this partial API as completion of the broader CT-INDEX-001 scope.
+Add no unbounded recursive query: an outer LIMIT alone need not bound recursive
+work, sorting or joins. Cap each frontier, total examined relations, rows, depth
+and statement duration; report QUERY_TIMEOUT instead of presenting an
+interrupted result as complete.
 
 Contract-library test/diagnostic pages use versioned base64url UTF-8 cursors
 with snapshot, query kind, canonical filter key, fixed source-v1 ordering and
@@ -809,9 +815,10 @@ bounded names and paths using the result contract's case-matching rules;
 graph/evidence currently pay for full verified hydration. Query bounds are
 safety limits, not measured performance SLAs.
 
-For the local API, symbol, graph, path and evidence requests share a
-four-request admission limit per API instance. Excess work is rejected with HTTP
-429 `QUERY_CAPACITY_EXCEEDED`; the limit does not apply to the health route. The
+For the local API, symbol, graph, path, evidence, full-file source, static
+test-trace, and AI snapshot-hydration requests share a four-request admission
+limit per API instance. Excess work is rejected with HTTP 429
+`QUERY_CAPACITY_EXCEEDED`; the limit does not apply to the health route. The
 900-file synthetic benchmark has its own explicit local latency and memory
 budget; it does not establish a bound for arbitrary snapshots.
 
@@ -955,11 +962,12 @@ evidence separately. A green local run or a stale hosted run is not a release
 gate. Even after merge approval, production rollout needs separate authorization
 and operational planning.
 
-Persisted test-case/test-step querying, a general persistent frontend,
-multi-user authentication, hosted ingestion, background retention scheduling and
-independent semantic/human-study results remain outside this candidate. Do not
-represent this backend as completion of the broader CT-INDEX-001 capability or
-as production approved.
+Dedicated normalized test tables (beyond `facts_json` static test-trace queries
+under `ADR-0013`), a general persistent frontend, multi-user authentication,
+hosted ingestion, background retention scheduling and independent
+semantic/human-study results remain outside this candidate. Do not represent
+this backend as completion of the broader CT-INDEX-001 capability or as
+production approved.
 
 ## 12. Bounded in-memory semantic proof
 
@@ -986,15 +994,20 @@ The proof extracts named function declarations with bodies and direct identifier
 calls, including nested named functions, local calls, named relative imports,
 aliases and recursion. Each declaration's primary evidence spans the complete
 declaration. Direct identifier calls are owned by the nearest supported named
-function body or body-bearing, identifier-named class method. Nested named
-functions own their calls; arrows and function expressions do not inherit an
-outer owner. Calls in parameter initializers, file scope, arrows, function
-expressions, constructors, accessors, computed methods or non-class method
-declarations retain diagnostics without an invented owner. Calls to type-only
-values, re-exports, overloads, default or namespace imports, external packages,
-computed/property calls and dynamic imports remain unsupported. Missing bindings
-are unresolved; conflicting function implementations are ambiguous. A direct
-call affected by a compiler error cannot produce an exact relation.
+function body, module-scope `const` arrow/function-expression callable
+(`ADR-0012`), or body-bearing, identifier-named class method. Nested named
+functions own their calls; non-top-level or mutable `let` arrows and function
+expressions do not inherit an outer owner. Calls in parameter initializers, file
+scope, nested or mutable arrows/function expressions, constructors, accessors,
+computed methods or non-class method declarations retain diagnostics without an
+invented owner. Bounded class-method property calls (`receiver.method()` /
+`this.method()` when TypeChecker resolves a single body-bearing
+`MethodDeclaration` in a class, `ADR-0012`) emit exact `CALLS`; calls to
+type-only values, re-exports, overloads, unions, accessors, optional/computed
+properties, object literals, default or namespace imports, external packages,
+and dynamic imports remain unsupported. Missing bindings are unresolved;
+conflicting function implementations are ambiguous. A direct call affected by a
+compiler error cannot produce an exact relation.
 
 CT-INDEX-001B additionally emits method symbols for body-bearing method
 declarations and occurrence-level `references` relations for noncomputed method
@@ -1016,8 +1029,12 @@ their broader domains are not fully implemented. `named_functions.v1` describes
 the named-function subset; `direct_calls.v1` describes supported calls and is
 partial/unsupported when analysis or unsupported cases prevent completeness.
 `references.v1` is partial and covers only the method-property argument subset;
-general references, import occurrences and test behavior remain unimplemented.
-Coverage, target resolution and graph truncation are independent
+`property_calls.v1` and `arrow_functions.v1` are partial and cover bounded
+class-method property calls and module-scope `const` arrow/function-expression
+callables (`ADR-0012`); `test_behavior.v1` is partial and covers static
+Jest/Vitest suites, cases, lifecycle hooks, assertions, spies, and mocks
+(`ADR-0013`). General references and import occurrence facts remain
+unimplemented. Coverage, target resolution and graph truncation are independent
 classifications. Decorator syntax receives a source-anchored unsupported
 diagnostic; runtime framework wiring and constructor relationships remain
 `not_analyzed`.
@@ -1455,9 +1472,11 @@ arbitrary repositories.
 This semantic-proof path remains process-local and ephemeral: its in-memory
 project catalog and source bytes disappear when the CLI exits. Separately, the
 authorized DB-02 candidate persists pinned repository sessions and verified
-source for local investigation. It does not add hosted acquisition, `.tsx`,
-JavaScript, general dynamic dispatch, arbitrary TypeScript configuration or AI,
-and it does not claim the broader CT-INDEX-001 capability is complete.
+source for local investigation, with optional disabled-by-default evidence-bound
+AI notes (`CT-AI-001`, `ADR-0010`, `ADR-0011`). It does not add hosted
+acquisition, `.tsx`, JavaScript, general dynamic dispatch, or arbitrary
+TypeScript configuration, and it does not claim the broader CT-INDEX-001
+capability is complete.
 
 The browser workflow task manifest pins the ufo commit and defines five
 automatable tasks for symbol search, CALLS, occurrence/declaration evidence,

@@ -4,7 +4,10 @@ import ts from 'typescript';
 import { analyzerBuildHash } from './analyzer-build.js';
 import { PROJECT_LIBRARY_ROOT } from './project-filesystem.js';
 
-export function libraries(requested: readonly string[] = ['lib.es2023.d.ts']): {
+export function libraries(
+  requested: readonly string[] = ['lib.es2023.d.ts'],
+  cachedBuildHash?: string,
+): {
   files: Map<string, string>;
   buildHash: string;
 } {
@@ -36,6 +39,6 @@ export function libraries(requested: readonly string[] = ['lib.es2023.d.ts']): {
         source,
       ]),
     ),
-    buildHash: analyzerBuildHash(),
+    buildHash: cachedBuildHash ?? analyzerBuildHash(),
   };
 }

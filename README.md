@@ -35,30 +35,34 @@ disposable PostgreSQL database and never commit credentials.
 
 Start the local backend and Investigation Workspace together with one command
 against a disposable loopback PostgreSQL 17 database (an ephemeral API token is
-generated in-memory if `CODETHREAD_API_TOKEN` is omitted):
+generated in-memory if `CODETHREAD_API_TOKEN` is omitted). Copy `.env.example`
+to `.env` (gitignored) — `pnpm stack:start` automatically loads `.env` via Node
+`--env-file-if-exists=.env`:
 
 ```sh
-export CODETHREAD_DATABASE_URL='postgres://codethread:...@127.0.0.1:5432/codethread'
-export CODETHREAD_ALLOWED_REPO_ROOT='/absolute/path/to/local/repos'
+cp .env.example .env
+# Edit .env with CODETHREAD_DATABASE_URL and CODETHREAD_ALLOWED_REPO_ROOT
 pnpm build && pnpm workspace:build
-pnpm stack:start -- --migrate
+pnpm stack:start --migrate
 ```
 
-Open `http://127.0.0.1:3000/` to investigate symbols (`/`), browse indexed
-repositories and scan history (`/repositories`), or inspect scan records and
-project artifacts (`/scans/[scanId]`). Repository registration and scan
-submission remain backend API operations (`docs/backend.md`), keeping the
-Investigation Workspace BFF strictly read-only for repository and scan records.
-To run the two processes separately, start the backend with `pnpm backend:start`
-and in a second terminal set `CODETHREAD_API_TOKEN` to the same token and run
-`pnpm workspace:dev` (defaults to IPv4 loopback port 8765).
+Open `http://127.0.0.1:3000/` to investigate symbols (`/`), register local
+repositories beneath `CODETHREAD_ALLOWED_REPO_ROOT` and queue scans
+(`/repositories`), or monitor/cancel scan runs and inspect project/file
+artifacts (`/scans/[scanId]`, `ADR-0014`). To run the two processes separately,
+start the backend with `pnpm backend:start` and in a second terminal set
+`CODETHREAD_API_TOKEN` to the same token and run `pnpm workspace:dev` (defaults
+to IPv4 loopback port 8765).
 
-The Workspace shows project-scoped static relationships, scan coverage and
-verified source excerpts. See its
-[scope and dependency risk](docs/design/investigation-workspace.md).
+The Workspace shows project-scoped static relationships (`Trace`), directed
+exact symbol paths (`Paths`), static Jest/Vitest test traces (`Tests`,
+`ADR-0013`), scan coverage, and verified source excerpts or full committed files
+(`Excerpt` / `Full file` toggle, `SHA-256` verified, 256 KiB cap, `ADR-0014`).
+See its [scope and dependency risk](docs/design/investigation-workspace.md).
 
 Optional evidence-bound AI notes (`Notes` tab) stay disabled by default. To opt
-in with Gemini (default model `gemini-2.5-flash`), set these variables before
+in with local Ollama (default loopback endpoint) or remote Gemini (default model
+`gemini-2.5-flash`), uncomment the AI variables in `.env` or export them before
 starting the stack (never commit keys):
 
 ```sh
@@ -120,14 +124,42 @@ also fail the command and must be reported as unavailable audit evidence, not a
 vulnerability finding or a clean audit. CI runs this as a separate step on both
 platforms; `pnpm check` needs no advisory service.
 
-Three exact parent-scoped overrides pin minimatch 11.0.1 for ESLint 10.14.0,
-config-array 0.23.5 and typescript-estree 8.72.1. They address
-[GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249).
-The parents request version 10, so this major-version override carries a
-compatibility risk. Focused tests exercise their actual glob, ignore, lint and
-project-service consumers; strict engine/peer checks remain enabled. Remove the
-overrides when compatible parent releases admit a patched dependency. This
-development-tool finding does not demonstrate application exploitability.
+Scoped parent overrides in `pnpm-workspace.yaml` pin `minimatch` `11.0.8` for
+ESLint `10.14.0`, `@eslint/config-array` `0.23.5`, and
+`@typescript-eslint/typescript-estree` `8.72.1` (addressing
+[GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249),
+[GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), and
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), plus
+`cross-spawn` `7.1.0` for `eslint@10.14.0` (addressing
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
+Focused tests (`tests/tooling.test.ts`) exercise their actual glob, ignore,
+lint, and project-service consumers; strict engine/peer checks remain enabled.
+Remove the overrides when compatible parent releases admit patched dependencies.
+
+## Troubleshooting & Known Limitations
+
+- **HTTP `403 INVALID_ORIGIN` when opening `http://localhost:3000`:** Always
+  open `http://127.0.0.1:3000/` (exact IPv4 loopback). The Workspace BFF rejects
+  `localhost` and non-loopback `Host`/`Origin` headers by design.
+- **PostgreSQL connection refused (`ECONNREFUSED`):** Ensure your disposable
+  local PostgreSQL 17 instance is running and `CODETHREAD_DATABASE_URL` in
+  `.env` uses the matching loopback port (e.g., `5432` or `55432` for Docker).
+- **`ANALYZER_BUILD_MISMATCH` after editing packages:** Run
+  `pnpm build && pnpm workspace:build` and restart `pnpm stack:start` — do not
+  rebuild installed packages in place while the worker is running.
+- **AI `Notes` tab not visible or Gemini returns `HTTP 404`:** AI is disabled by
+  default. Set `CODETHREAD_AI_ENABLED=1` in `.env`. For Gemini, also set
+  `CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`,
+  `GEMINI_API_KEY`, and a model enabled for your key (e.g.
+  `CODETHREAD_AI_MODEL=gemini-3.5-flash-lite` if `gemini-2.5-flash` returns
+  404).
+- **Known static analysis limitations:** CodeThread analyzes committed `.ts`
+  files only (no `.tsx`/JSX, JavaScript, runtime execution, or dirty worktree
+  fallback). Dynamic dispatch, unions, overloaded targets, computed/optional
+  properties, mutable `let` callables, and external `node_modules` packages
+  remain explicit `unknown` / `unsupported` observations. Independent human
+  review of semantic gold labels and human comprehension studies (`CT-EVAL-001`)
+  remain separate research gates.
 
 The 0.0.0 contract remediation adds explicit primary symbol/step evidence IDs,
 nullable diagnostic source paths and versioned per-capability coverage, and
@@ -163,13 +195,18 @@ returned immutable facts and verified source reader are passed to
 facts, then call `neighbors`, `paths` and `sourceEvidence` with their existing
 snapshot-scoped contracts. `readFile` returns a defensive byte copy.
 
-This slice recognizes named function declarations with bodies and direct
-identifier calls, including local calls, named relative import aliases and
-recursion. It also emits narrowly scoped `REFERENCES` facts when a noncomputed
-method property is passed directly as a call argument and the compiler selects
-one source method declaration. These facts carry exact source evidence and do
-not claim a call, successful handler registration or runtime execution. Computed
-access, accessors, overloads, ambiguous or unavailable targets, and unsupported
+This slice recognizes named function declarations with bodies, module-scope
+`const` arrow/function-expression callables (`ADR-0012`), direct identifier
+calls (including local calls, named relative import aliases and recursion), and
+bounded class-method property calls (`receiver.method()`, `this.method()` when
+TypeChecker proves a single body-bearing `MethodDeclaration` in a class). It
+also emits narrowly scoped `REFERENCES` facts when a noncomputed method property
+is passed directly as a call argument and the compiler selects one source method
+declaration, plus optional static Jest/Vitest test-case/step/link extraction
+(`ADR-0013`) without executing repository code. These facts carry exact source
+evidence and do not claim dynamic dispatch, successful handler registration, or
+runtime execution/pass status. Computed access, accessors, unions, overloads,
+ambiguous or unavailable targets, mutable `let` callables, and unsupported
 owners remain explicit unknowns. Path and neighbor queries include `CALLS` by
 default; callers must select relation kinds to traverse references. Limits, the
 compiler profile, ownership rules and error behavior are documented in the

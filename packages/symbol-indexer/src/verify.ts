@@ -9,6 +9,9 @@ import {
   sourceEvidenceSchema,
   sourceRangeSchema,
   symbolSchema,
+  testCaseSchema,
+  testCodeLinkSchema,
+  testStepSchema,
 } from '@codethread/code-model';
 import type {
   AnalysisFacts,
@@ -201,7 +204,7 @@ export function verifyFacts(
       requireFact(
         target &&
           (relation.kind === 'calls'
-            ? target.kind === 'function'
+            ? target.kind === 'function' || target.kind === 'method'
             : target.kind === 'method') &&
           relation.resolution.evidenceIds.includes(
             target.declarationEvidenceId,
@@ -301,4 +304,79 @@ export function verifyFacts(
           (observation) => observation.status === status,
         ).length,
     );
+  if (
+    facts.tests !== undefined ||
+    facts.testSteps !== undefined ||
+    facts.testLinks !== undefined
+  ) {
+    const tests = facts.tests ?? [];
+    const steps = facts.testSteps ?? [];
+    const links = facts.testLinks ?? [];
+    unique(tests);
+    unique(steps);
+    unique(links);
+    const testMap = new Map(tests.map((item) => [item.id, item]));
+    const stepMap = new Map(steps.map((item) => [item.id, item]));
+    for (const test of tests) {
+      testCaseSchema.parse(test);
+      const file = files.get(test.fileId);
+      const decl = evidence.get(test.declarationEvidenceId);
+      requireFact(
+        file &&
+          decl &&
+          test.snapshotId === snapshot &&
+          test.filePath === file.path &&
+          decl.fileId === file.id &&
+          sameRange(test.range, decl.range),
+      );
+    }
+    for (const step of steps) {
+      testStepSchema.parse(step);
+      requireFact(
+        step.snapshotId === snapshot &&
+          testMap.has(step.testId) &&
+          evidence.has(step.sourceEvidenceId) &&
+          step.evidenceIds.every((id) => evidence.has(id)),
+      );
+      if (step.parentStepId !== null) {
+        const seen = new Set<string>([step.id]);
+        let cursor: string | null = step.parentStepId;
+        while (cursor !== null) {
+          requireFact(!seen.has(cursor));
+          seen.add(cursor);
+          const parent = stepMap.get(cursor);
+          requireFact(parent && parent.testId === step.testId);
+          cursor = parent.parentStepId;
+        }
+      }
+    }
+    for (const link of links) {
+      testCodeLinkSchema.parse(link);
+      const step = stepMap.get(link.stepId);
+      const site = evidence.get(link.siteEvidenceId);
+      const stepSrc = step ? evidence.get(step.sourceEvidenceId) : undefined;
+      requireFact(
+        step &&
+          site &&
+          stepSrc &&
+          link.snapshotId === snapshot &&
+          link.testId === step.testId &&
+          site.fileId === stepSrc.fileId &&
+          site.range.start.offset >= stepSrc.range.start.offset &&
+          site.range.end.offset <= stepSrc.range.end.offset &&
+          link.resolution.evidenceIds.every((id) => evidence.has(id)),
+      );
+      if (link.resolution.status === 'exact') {
+        const target = symbols.get(link.resolution.targetId);
+        requireFact(
+          target &&
+            link.resolution.evidenceIds.includes(target.declarationEvidenceId),
+        );
+      } else {
+        requireFact(
+          link.resolution.diagnosticIds.every((id) => diagnostics.has(id)),
+        );
+      }
+    }
+  }
 }

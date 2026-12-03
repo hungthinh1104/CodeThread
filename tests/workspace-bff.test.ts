@@ -509,11 +509,11 @@ describe('local Investigation Workspace BFF', () => {
       },
     });
 
-    // Repository administration and scan-management mutations are gated out of the BFF.
+    // ADR-0014 authorizes local loopback repository intake and scan control on the BFF.
     expect('GET' in repositoriesRoute).toBe(true);
-    expect('POST' in repositoriesRoute).toBe(false);
+    expect('POST' in repositoriesRoute).toBe(true);
     expect('GET' in repositoryScansRoute).toBe(true);
-    expect('POST' in repositoryScansRoute).toBe(false);
+    expect('POST' in repositoryScansRoute).toBe(true);
     expect(
       existsSync(
         resolve(
@@ -521,7 +521,39 @@ describe('local Investigation Workspace BFF', () => {
           'packages/investigation-workspace/src/app/api/scans/[id]/cancel/route.ts',
         ),
       ),
-    ).toBe(false);
+    ).toBe(true);
+
+    // Cross-origin intake POST must be rejected by exact Host/Origin checks.
+    const crossOriginRegister = await (
+      repositoriesRoute as { POST: (req: Request) => Promise<Response> }
+    ).POST(
+      new Request('http://127.0.0.1:3000/api/repositories', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'https://evil.invalid',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ locator: '/tmp/repo' }),
+      }),
+    );
+    expect(crossOriginRegister.status).toBe(403);
+
+    // Malformed same-origin intake POST must be rejected with 400.
+    const badRegister = await (
+      repositoriesRoute as { POST: (req: Request) => Promise<Response> }
+    ).POST(
+      new Request('http://127.0.0.1:3000/api/repositories', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3000',
+          origin: 'http://127.0.0.1:3000',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ locator: '' }),
+      }),
+    );
+    expect(badRegister.status).toBe(400);
 
     const scans = await listBackendRepositoryScans(repositoryId);
     expect(scans.items).toHaveLength(1);

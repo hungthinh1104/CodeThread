@@ -44,7 +44,11 @@ export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
       className="trace-graph-disclosure"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Show exact relationship diagram</summary>
+      <summary>
+        {open
+          ? 'Hide exact relationship diagram'
+          : 'Show exact relationship diagram'}
+      </summary>
       {open ? (
         <TraceDiagram
           graph={graph}
@@ -73,6 +77,20 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       positions.has(relation.sourceSymbolId) &&
       positions.has(relation.resolution.targetId),
   );
+  if (!visibleRelations.length) {
+    return (
+      <section
+        className="trace-graph-section"
+        aria-labelledby="trace-graph-heading"
+      >
+        <h3 id="trace-graph-heading">Returned exact relationships</h3>
+        <p className="muted small">
+          No exact edges in this view. All returned entries are unresolved or
+          unsupported; inspect occurrence evidence below.
+        </p>
+      </section>
+    );
+  }
   const height = Math.max(96, Math.ceil(symbols.length / 2) * 84 + 16);
   const nameById = new Map(symbols.map((symbol) => [symbol.id, symbol.name]));
   return (
@@ -111,14 +129,6 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
-            <pattern
-              id="trace-dot-grid"
-              width="16"
-              height="16"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="1.5" cy="1.5" r="0.9" className="trace-grid-dot" />
-            </pattern>
             <marker
               id="trace-arrow"
               markerWidth="8"
@@ -164,7 +174,6 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
               );
             })}
           </defs>
-          <rect width="544" height={height} fill="url(#trace-dot-grid)" />
           {visibleRelations.map((relation) => {
             const source = positions.get(relation.sourceSymbolId);
             const targetId = relation.resolution.targetId;

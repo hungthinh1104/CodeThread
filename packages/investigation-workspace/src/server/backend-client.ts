@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import {
   aiSynthesizeApiRequestSchema,
   backendApiErrorResponseSchema,
   backendApiResponseSchemas,
   findSymbolPathsRequestSchema,
+  findTestsForSymbolRequestSchema,
+  getTestTraceRequestSchema,
+  listTestsRequestSchema,
 } from '@codethread/contracts';
 import { z } from 'zod';
 import { WorkspaceBffError, workspaceScanIdSchema } from './workspace-bff.ts';
@@ -10,17 +14,73 @@ import { WorkspaceBffError, workspaceScanIdSchema } from './workspace-bff.ts';
 const DEFAULT_BACKEND_ORIGIN = 'http://127.0.0.1:8765';
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_AI_RESPONSE_BYTES = 64 * 1024;
-const REQUEST_TIMEOUT_MS = 10_000;
-const AI_REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const AI_REQUEST_TIMEOUT_MS = 35_000;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const projectIdSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(
+    (value) =>
+      value !== '.' &&
+      value !== '..' &&
+      !value.includes('/') &&
+      !value.includes('\\') &&
+      !hasControlChar(value),
+    'Project identity must be a single safe path segment.',
+  );
 
 export const workspacePathsBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: findSymbolPathsRequestSchema,
 });
 
 export const workspaceAiBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: aiSynthesizeApiRequestSchema,
+});
+
+export const workspaceTestsBodySchema = z.strictObject({
+  projectId: projectIdSchema,
+  request: listTestsRequestSchema,
+});
+
+export const workspaceTestTraceBodySchema = z.strictObject({
+  projectId: projectIdSchema,
+  request: getTestTraceRequestSchema,
+});
+
+export const workspaceSymbolTestsBodySchema = z.strictObject({
+  projectId: projectIdSchema,
+  request: findTestsForSymbolRequestSchema,
+});
+
+const fileContentPathSchema =
+  backendApiResponseSchemas[
+    'GET /v1/scans/:id/projects/:projectId/files/content'
+  ].shape.filePath;
+
+export const workspaceFileContentBodySchema = z.strictObject({
+  projectId: projectIdSchema,
+  path: fileContentPathSchema,
+});
+
+const registerRepositoryBodySchema = z.strictObject({
+  locator: z.string().trim().min(1).max(4096),
+});
+
+const queueScanBodySchema = z.strictObject({
+  revision: z.string().trim().min(1).max(1024).default('HEAD'),
+  idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -153,6 +213,7 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
     acceptStatus?: number[];
     timeoutMs?: number;
     maxResponseBytes?: number;
+    signal?: AbortSignal;
   },
 ): Promise<{
   status: number;
@@ -175,6 +236,12 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
     headers['content-type'] = 'application/json';
     encodedBody = JSON.stringify(options.body);
   }
+  const timeoutSignal = AbortSignal.timeout(
+    options?.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
+  const requestSignal = options?.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   let response: Response;
   try {
     response = await fetch(`${origin}${path}`, {
@@ -182,7 +249,7 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
       headers,
       ...(encodedBody === undefined ? {} : { body: encodedBody }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(options?.timeoutMs ?? REQUEST_TIMEOUT_MS),
+      signal: requestSignal,
     });
   } catch (error) {
     if (isTimeoutError(error))
@@ -205,7 +272,23 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
       'The local backend returned an unexpected redirect.',
     );
   }
-  const value = await readBoundedJson(response, options?.maxResponseBytes);
+  let value: unknown;
+  try {
+    value = await readBoundedJson(response, options?.maxResponseBytes);
+  } catch (error) {
+    if (error instanceof WorkspaceBffError) throw error;
+    if (isTimeoutError(error))
+      throw new WorkspaceBffError(
+        504,
+        'BACKEND_TIMEOUT',
+        'The local CodeThread backend timed out while reading the response.',
+      );
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_INVALID_RESPONSE',
+      'Local service returned malformed data.',
+    );
+  }
   const accepted =
     response.ok || (options?.acceptStatus?.includes(response.status) ?? false);
   if (!accepted) {
@@ -348,6 +431,16 @@ export async function queryBackendProjectPaths(
     'POST',
     { body: request },
   );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.fromSymbolId !== request.fromSymbolId ||
+    data.toSymbolId !== request.toSymbolId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Path result did not match the requested snapshot or symbols.',
+    );
   return { projectId, result: data };
 }
 
@@ -363,6 +456,7 @@ export async function readBackendAiStatus() {
 export async function synthesizeBackendProjectAi(
   scanId: string,
   rawBody: unknown,
+  signal?: AbortSignal,
 ) {
   const id = parseUuidParam(scanId, 'scan identity');
   const parsed = workspaceAiBodySchema.safeParse(rawBody);
@@ -389,6 +483,7 @@ export async function synthesizeBackendProjectAi(
       body: request,
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
       maxResponseBytes: MAX_AI_RESPONSE_BYTES,
+      ...(signal ? { signal } : {}),
     },
   );
   if (
@@ -403,4 +498,181 @@ export async function synthesizeBackendProjectAi(
     );
   }
   return { projectId, result: data };
+}
+
+export async function queryBackendProjectTests(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceTestsBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Test list query failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/tests',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/tests`,
+    'POST',
+    { body: request },
+  );
+  if (data.meta.snapshotId !== request.snapshotId)
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Test list did not match the requested snapshot.',
+    );
+  return { projectId, result: data };
+}
+
+export async function queryBackendProjectTestTrace(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceTestTraceBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Test trace query failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/test-trace',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/test-trace`,
+    'POST',
+    { body: request },
+  );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.test.id !== request.testId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Test trace did not match the requested snapshot or test.',
+    );
+  return { projectId, result: data };
+}
+
+export async function queryBackendSymbolTests(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceSymbolTestsBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Symbol test lookup failed contract validation.',
+    );
+  const { projectId, request } = parsed.data;
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/symbol-tests`,
+    'POST',
+    { body: request },
+  );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.symbolId !== request.symbolId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Symbol test lookup did not match the requested snapshot or symbol.',
+    );
+  return { projectId, result: data };
+}
+
+export async function readBackendProjectFileContent(
+  scanId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const parsed = workspaceFileContentBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'File content query failed contract validation.',
+    );
+  const { projectId, path } = parsed.data;
+  const { data } = await callBackend(
+    'GET /v1/scans/:id/projects/:projectId/files/content',
+    `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/files/content?path=${encodeURIComponent(path)}`,
+    'GET',
+  );
+  if (data.filePath !== path)
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'File content response did not match the requested path.',
+    );
+  return { projectId, file: data };
+}
+
+export async function registerBackendRepository(rawBody: unknown) {
+  const parsed = registerRepositoryBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'Repository path is required.',
+    );
+  const { data } = await callBackend(
+    'POST /v1/repositories',
+    '/v1/repositories',
+    'POST',
+    { body: { locator: parsed.data.locator } },
+  );
+  return {
+    repository: {
+      id: data.id,
+      label: sanitizeRepositoryLabel(data.locator),
+      activeScanId: null,
+      generation: '0',
+    },
+  };
+}
+
+export async function queueBackendRepositoryScan(
+  repositoryId: string,
+  rawBody: unknown,
+) {
+  const id = parseUuidParam(repositoryId, 'repository identity');
+  const parsed = queueScanBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'A valid Git revision selector is required.',
+    );
+  const { data } = await callBackend(
+    'POST /v1/repositories/:id/scans',
+    `/v1/repositories/${id}/scans`,
+    'POST',
+    {
+      body: {
+        revision: parsed.data.revision,
+        idempotencyKey: parsed.data.idempotencyKey ?? `ws-${randomUUID()}`,
+      },
+    },
+  );
+  return { scan: data };
+}
+
+export async function cancelBackendScan(scanId: string) {
+  const id = parseUuidParam(scanId, 'scan identity');
+  const { data } = await callBackend(
+    'POST /v1/scans/:id/cancel',
+    `/v1/scans/${id}/cancel`,
+    'POST',
+  );
+  return { scan: data };
 }

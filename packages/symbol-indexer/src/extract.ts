@@ -13,15 +13,52 @@ import type {
 } from '@codethread/code-model';
 import type { WorkerOutput } from './protocol.js';
 import { hash, identity } from './identity.js';
+import { extractTests } from './extract-tests.js';
 
 type ReferenceArgument =
   ts.PropertyAccessExpression | ts.ElementAccessExpression;
 
+type CallableInitializer = ts.ArrowFunction | ts.FunctionExpression;
+
+function unwrapParens(expression: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(expression))
+    expression = expression.expression;
+  return expression;
+}
+
+function topLevelConstCallable(node: ts.Node):
+  | {
+      declaration: ts.VariableDeclaration;
+      name: ts.Identifier;
+      callable: CallableInitializer;
+    }
+  | undefined {
+  if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name))
+    return undefined;
+  if (!node.initializer) return undefined;
+  const list = node.parent;
+  if (
+    !ts.isVariableDeclarationList(list) ||
+    (list.flags & ts.NodeFlags.Const) === 0
+  )
+    return undefined;
+  const statement = list.parent;
+  if (!ts.isVariableStatement(statement) || !ts.isSourceFile(statement.parent))
+    return undefined;
+  const unwrapped = unwrapParens(node.initializer);
+  if (
+    (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) &&
+    unwrapped.body
+  ) {
+    return { declaration: node, name: node.name, callable: unwrapped };
+  }
+  return undefined;
+}
+
 function referenceArgument(
   expression: ts.Expression,
 ): ReferenceArgument | undefined {
-  while (ts.isParenthesizedExpression(expression))
-    expression = expression.expression;
+  expression = unwrapParens(expression);
   if (
     ts.isPropertyAccessExpression(expression) ||
     ts.isElementAccessExpression(expression)
@@ -56,22 +93,43 @@ export function extractFacts(
     callCount = 0,
     referenceCandidateCount = 0,
     decoratorCount = 0;
+  const candidateWrittenNames = new Set<string>();
   for (const file of sourceFiles) {
     const stack: ts.Node[] = [file];
     while (stack.length) {
       const node = stack.pop()!;
-      if (
-        ((ts.isFunctionDeclaration(node) && node.name && node.body) ||
-          (ts.isMethodDeclaration(node) &&
-            ts.isIdentifier(node.name) &&
-            node.body)) &&
+      const callableBinding = topLevelConstCallable(node);
+      if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+        candidateWrittenNames.add(node.name.text);
+        if (++declarationCount > limits.maxDeclarations)
+          return {
+            ok: false,
+            code: 'RESOURCE_LIMIT',
+            message: 'Declaration limit exceeded',
+          };
+      } else if (callableBinding) {
+        candidateWrittenNames.add(callableBinding.name.text);
+        if (++declarationCount > limits.maxDeclarations)
+          return {
+            ok: false,
+            code: 'RESOURCE_LIMIT',
+            message: 'Declaration limit exceeded',
+          };
+      } else if (
+        ts.isMethodDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.body &&
         ++declarationCount > limits.maxDeclarations
-      )
+      ) {
         return {
           ok: false,
           code: 'RESOURCE_LIMIT',
           message: 'Declaration limit exceeded',
         };
+      }
+      if (ts.isImportSpecifier(node)) {
+        candidateWrittenNames.add(node.name.text);
+      }
       if (ts.isCallExpression(node) && ++callCount > limits.maxCallSites)
         return {
           ok: false,
@@ -103,29 +161,37 @@ export function extractFacts(
       });
     }
   }
-  const positions = new Map(
-    sourceFiles.map((file) => [
-      file.fileName,
-      createSourcePositionIndex(file.text),
-    ]),
-  );
+  const positions = new Map<
+    string,
+    ReturnType<typeof createSourcePositionIndex>
+  >();
+  function getPositions(file: ts.SourceFile) {
+    let index = positions.get(file.fileName);
+    if (!index) {
+      index = createSourcePositionIndex(file.text);
+      positions.set(file.fileName, index);
+    }
+    return index;
+  }
   const symbols: CodeSymbol[] = [],
     relations: CodeRelation[] = [],
     evidenceRefs: SourceEvidence[] = [],
     diagnostics: Diagnostic[] = [],
     observations: AnalysisObservation[] = [];
   const declarations = new Map<ts.FunctionDeclaration, CodeSymbol>(),
-    methods = new Map<ts.MethodDeclaration, CodeSymbol>();
+    methods = new Map<ts.MethodDeclaration, CodeSymbol>(),
+    constCallables = new Map<ts.VariableDeclaration, CodeSymbol>(),
+    callableOwners = new Map<CallableInitializer, CodeSymbol>();
   const evidences = new Map<string, SourceEvidence>();
   const errors = new Map<string, { starts: number[]; maxEnds: number[] }>();
   for (const file of semanticDiagnosticFiles) {
     const source = files.get(file.fileName)!;
-    const index = positions.get(file.fileName)!;
+    const semanticDiagnostics = program.getSemanticDiagnostics(file);
+    let index: ReturnType<typeof createSourcePositionIndex> | undefined;
     const ranges: { start: number; end: number }[] = [];
-    for (const [ordinal, diagnostic] of program
-      .getSemanticDiagnostics(file)
-      .entries()) {
+    for (const [ordinal, diagnostic] of semanticDiagnostics.entries()) {
       if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
+      index ??= getPositions(file);
       const start = Math.min(
         file.text.length,
         Math.max(0, diagnostic.start ?? 0),
@@ -202,8 +268,19 @@ export function extractFacts(
     const file = node.getSourceFile();
     return hasErrorsInRange(file, node.getStart(file), node.end);
   }
-  function hasBindingErrors(declaration: ts.FunctionDeclaration): boolean {
+  function hasBindingErrors(
+    declaration:
+      ts.FunctionDeclaration | ts.MethodDeclaration | ts.VariableDeclaration,
+  ): boolean {
     const file = declaration.getSourceFile();
+    if (ts.isVariableDeclaration(declaration)) {
+      const bound = topLevelConstCallable(declaration);
+      if (!bound) return hasErrors(declaration);
+      const headerEnd = ts.isArrowFunction(bound.callable)
+        ? bound.callable.equalsGreaterThanToken.end
+        : bound.callable.body.getStart(file);
+      return hasErrorsInRange(file, declaration.getStart(file), headerEnd);
+    }
     return hasErrorsInRange(
       file,
       declaration.getStart(file),
@@ -213,6 +290,7 @@ export function extractFacts(
   const written = new Set<ts.Symbol>();
   function markWritten(node: ts.Node): void {
     if (ts.isIdentifier(node)) {
+      if (!candidateWrittenNames.has(node.text)) return;
       const symbol = checker.getSymbolAtLocation(node);
       if (symbol) {
         written.add(symbol);
@@ -234,33 +312,36 @@ export function extractFacts(
       node.properties.forEach(markWritten);
     else if (ts.isPropertyAssignment(node)) markWritten(node.initializer);
     else if (ts.isShorthandPropertyAssignment(node)) {
+      if (!candidateWrittenNames.has(node.name.text)) return;
       const symbol = checker.getShorthandAssignmentValueSymbol(node);
       if (symbol) written.add(symbol);
     }
   }
-  for (const file of sourceFiles) {
-    function visitWrites(node: ts.Node): void {
-      if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-      )
-        markWritten(node.left);
-      if (
-        (ts.isPrefixUnaryExpression(node) ||
-          ts.isPostfixUnaryExpression(node)) &&
-        (node.operator === ts.SyntaxKind.PlusPlusToken ||
-          node.operator === ts.SyntaxKind.MinusMinusToken)
-      )
-        markWritten(node.operand);
-      if (
-        (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
-        !ts.isVariableDeclarationList(node.initializer)
-      )
-        markWritten(node.initializer);
-      ts.forEachChild(node, visitWrites);
+  if (candidateWrittenNames.size > 0) {
+    for (const file of sourceFiles) {
+      function visitWrites(node: ts.Node): void {
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+          node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        )
+          markWritten(node.left);
+        if (
+          (ts.isPrefixUnaryExpression(node) ||
+            ts.isPostfixUnaryExpression(node)) &&
+          (node.operator === ts.SyntaxKind.PlusPlusToken ||
+            node.operator === ts.SyntaxKind.MinusMinusToken)
+        )
+          markWritten(node.operand);
+        if (
+          (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+          !ts.isVariableDeclarationList(node.initializer)
+        )
+          markWritten(node.initializer);
+        ts.forEachChild(node, visitWrites);
+      }
+      visitWrites(file);
     }
-    visitWrites(file);
   }
   function evidence(
     file: ts.SourceFile,
@@ -271,7 +352,7 @@ export function extractFacts(
     const id = identity('evidence', [base.snapshotId, owner.id, start, end]);
     const existing = evidences.get(id);
     if (existing) return existing;
-    const index = positions.get(file.fileName)!;
+    const index = getPositions(file);
     const value: SourceEvidence = {
       snapshotId: base.snapshotId,
       id,
@@ -308,6 +389,29 @@ export function extractFacts(
           evidenceIds: [anchor.id],
         };
         declarations.set(node, symbol);
+        symbols.push(symbol);
+      } else if (topLevelConstCallable(node)) {
+        const bound = topLevelConstCallable(node)!;
+        const start = bound.declaration.getStart(file),
+          end = bound.declaration.end;
+        const anchor = evidence(file, start, end);
+        const key =
+          'symbol:v1:' +
+          hash(JSON.stringify([source.path, start, end, 'function']));
+        const symbol: CodeSymbol = {
+          snapshotId: base.snapshotId,
+          id: identity('symbol', [base.snapshotId, key]),
+          key,
+          fileId: source.id,
+          filePath: source.path,
+          name: bound.name.text,
+          kind: 'function',
+          range: anchor.range,
+          declarationEvidenceId: anchor.id,
+          evidenceIds: [anchor.id],
+        };
+        constCallables.set(bound.declaration, symbol);
+        callableOwners.set(bound.callable, symbol);
         symbols.push(symbol);
       } else if (
         ts.isMethodDeclaration(node) &&
@@ -510,122 +614,225 @@ export function extractFacts(
       if (ts.isCallExpression(node)) {
         const site = evidence(file, node.getStart(file), node.end);
         const owner = inheritedOwner;
-        let symbol = ts.isIdentifier(node.expression)
-          ? checker.getSymbolAtLocation(node.expression)
-          : undefined;
-        let importedFile: ts.SourceFile | undefined;
-        let importBinding: ts.ImportSpecifier | undefined;
         let unsupportedReason: string | undefined = node.questionDotToken
           ? 'CALL_EXPRESSION_UNSUPPORTED'
           : undefined;
-        if (!symbol && ts.isIdentifier(node.expression)) {
-          const typeSymbol = checker.resolveName(
-            node.expression.text,
-            node.expression,
-            ts.SymbolFlags.Type,
-            false,
-          );
-          if (typeSymbol && !(typeSymbol.flags & ts.SymbolFlags.Value))
-            unsupportedReason = 'TYPE_ONLY_BINDING';
-        }
-        if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
-          const binding = symbol.declarations?.[0];
-          if (binding && ts.isImportSpecifier(binding)) importBinding = binding;
-          if (
-            binding &&
-            ts.isImportSpecifier(binding) &&
-            (binding.isTypeOnly || binding.parent.parent.isTypeOnly)
-          )
-            unsupportedReason = 'TYPE_ONLY_BINDING';
-          else if (
-            binding &&
-            ts.isImportSpecifier(binding) &&
-            ts.isStringLiteral(binding.parent.parent.parent.moduleSpecifier) &&
-            !/^\.\.?\//.test(
-              binding.parent.parent.parent.moduleSpecifier.text,
-            ) &&
-            !projectContext
-          )
-            unsupportedReason = 'EXTERNAL_MODULE';
-          else if (binding && !ts.isImportSpecifier(binding))
-            unsupportedReason = 'IMPORT_BINDING_UNSUPPORTED';
-          if (
-            binding &&
-            ts.isImportSpecifier(binding) &&
-            !binding.isTypeOnly &&
-            !binding.parent.parent.isTypeOnly &&
-            ts.isStringLiteral(binding.parent.parent.parent.moduleSpecifier) &&
-            (projectContext ||
-              /^\.\.?\//.test(
+        let target: CodeSymbol | undefined;
+        let unresolvedReason: string | undefined;
+        let ambiguous = false;
+        let supportedCallExpression = false;
+
+        if (ts.isIdentifier(node.expression)) {
+          supportedCallExpression = true;
+          let symbol = checker.getSymbolAtLocation(node.expression);
+          let importedFile: ts.SourceFile | undefined;
+          let importBinding: ts.ImportSpecifier | undefined;
+          if (!symbol) {
+            const typeSymbol = checker.resolveName(
+              node.expression.text,
+              node.expression,
+              ts.SymbolFlags.Type,
+              false,
+            );
+            if (typeSymbol && !(typeSymbol.flags & ts.SymbolFlags.Value))
+              unsupportedReason = 'TYPE_ONLY_BINDING';
+          }
+          if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+            const binding = symbol.declarations?.[0];
+            if (binding && ts.isImportSpecifier(binding))
+              importBinding = binding;
+            if (
+              binding &&
+              ts.isImportSpecifier(binding) &&
+              (binding.isTypeOnly || binding.parent.parent.isTypeOnly)
+            )
+              unsupportedReason = 'TYPE_ONLY_BINDING';
+            else if (
+              binding &&
+              ts.isImportSpecifier(binding) &&
+              ts.isStringLiteral(
+                binding.parent.parent.parent.moduleSpecifier,
+              ) &&
+              !/^\.\.?\//.test(
                 binding.parent.parent.parent.moduleSpecifier.text,
-              ))
+              ) &&
+              !projectContext
+            )
+              unsupportedReason = 'EXTERNAL_MODULE';
+            else if (binding && !ts.isImportSpecifier(binding))
+              unsupportedReason = 'IMPORT_BINDING_UNSUPPORTED';
+            if (
+              binding &&
+              ts.isImportSpecifier(binding) &&
+              !binding.isTypeOnly &&
+              !binding.parent.parent.isTypeOnly &&
+              ts.isStringLiteral(
+                binding.parent.parent.parent.moduleSpecifier,
+              ) &&
+              (projectContext ||
+                /^\.\.?\//.test(
+                  binding.parent.parent.parent.moduleSpecifier.text,
+                ))
+            ) {
+              importedFile = checker
+                .getSymbolAtLocation(
+                  binding.parent.parent.parent.moduleSpecifier,
+                )
+                ?.declarations?.find(ts.isSourceFile);
+              symbol = importedFile
+                ? checker.getAliasedSymbol(symbol)
+                : undefined;
+            } else symbol = undefined;
+          }
+          const allDeclarations = symbol?.declarations ?? [];
+          const functionDeclarations = allDeclarations.filter(
+            ts.isFunctionDeclaration,
+          );
+          const constCallableDeclaration =
+            allDeclarations.length === 1 &&
+            ts.isVariableDeclaration(allDeclarations[0]!) &&
+            constCallables.has(allDeclarations[0]!)
+              ? allDeclarations[0]!
+              : undefined;
+          if (constCallableDeclaration) {
+            if (
+              importedFile &&
+              constCallableDeclaration.getSourceFile() !== importedFile
+            )
+              unsupportedReason = 'REEXPORT_UNSUPPORTED';
+            target =
+              !importedFile ||
+              constCallableDeclaration.getSourceFile() === importedFile
+                ? constCallables.get(constCallableDeclaration)
+                : undefined;
+            unresolvedReason =
+              symbol && written.has(symbol)
+                ? 'MUTATED_BINDING'
+                : target &&
+                    (hasErrors(node) ||
+                      hasBindingErrors(constCallableDeclaration) ||
+                      (importBinding && hasErrors(importBinding)))
+                  ? 'INVALID_BINDING'
+                  : undefined;
+          } else {
+            if (
+              symbol &&
+              allDeclarations.length &&
+              functionDeclarations.length === 0
+            )
+              unsupportedReason ??=
+                symbol.flags & ts.SymbolFlags.Value
+                  ? 'CALL_TARGET_UNSUPPORTED'
+                  : 'TYPE_ONLY_BINDING';
+            if (
+              symbol &&
+              functionDeclarations.length &&
+              allDeclarations.length !== functionDeclarations.length
+            )
+              unsupportedReason ??= 'MERGED_DECLARATION_UNSUPPORTED';
+            if (
+              functionDeclarations.length > 1 &&
+              functionDeclarations.filter((entry) => entry.body).length === 1 &&
+              functionDeclarations.some((entry) => !entry.body)
+            )
+              unsupportedReason = 'OVERLOAD_UNSUPPORTED';
+            if (
+              functionDeclarations.length > 0 &&
+              functionDeclarations.every((entry) => !entry.body)
+            )
+              unsupportedReason ??= 'CALL_TARGET_UNSUPPORTED';
+            const declaration =
+              allDeclarations.length === 1 &&
+              ts.isFunctionDeclaration(allDeclarations[0]!)
+                ? allDeclarations[0]
+                : undefined;
+            if (
+              importedFile &&
+              declaration &&
+              declaration.getSourceFile() !== importedFile
+            )
+              unsupportedReason = 'REEXPORT_UNSUPPORTED';
+            target =
+              declaration &&
+              (!importedFile || declaration.getSourceFile() === importedFile)
+                ? declarations.get(declaration)
+                : undefined;
+            unresolvedReason =
+              symbol && written.has(symbol)
+                ? 'MUTATED_BINDING'
+                : target &&
+                    (hasErrors(node) ||
+                      (declaration && hasBindingErrors(declaration)) ||
+                      (importBinding && hasErrors(importBinding)))
+                  ? 'INVALID_BINDING'
+                  : undefined;
+            ambiguous =
+              functionDeclarations.filter((entry) => entry.body).length > 1;
+          }
+        } else if (
+          ts.isPropertyAccessExpression(node.expression) &&
+          !ts.isPropertyAccessChain(node.expression) &&
+          !node.questionDotToken
+        ) {
+          const member = checker.getSymbolAtLocation(node.expression.name);
+          const memberDeclarations = member?.declarations ?? [];
+          const hasAccessor = memberDeclarations.some(
+            (declaration) =>
+              ts.isGetAccessorDeclaration(declaration) ||
+              ts.isSetAccessorDeclaration(declaration),
+          );
+          const classMethods = memberDeclarations.filter(
+            (declaration): declaration is ts.MethodDeclaration =>
+              ts.isMethodDeclaration(declaration) &&
+              ts.isClassLike(declaration.parent),
+          );
+          if (hasAccessor) {
+            unsupportedReason = 'CALL_EXPRESSION_UNSUPPORTED';
+          } else if (classMethods.length > 1) {
+            const sameClass = classMethods.every(
+              (declaration) => declaration.parent === classMethods[0]!.parent,
+            );
+            if (sameClass) {
+              unsupportedReason = 'OVERLOAD_UNSUPPORTED';
+            } else {
+              supportedCallExpression = true;
+              ambiguous = true;
+            }
+          } else if (
+            classMethods.length === 1 &&
+            memberDeclarations.length === 1
           ) {
-            importedFile = checker
-              .getSymbolAtLocation(binding.parent.parent.parent.moduleSpecifier)
-              ?.declarations?.find(ts.isSourceFile);
-            symbol = importedFile
-              ? checker.getAliasedSymbol(symbol)
-              : undefined;
-          } else symbol = undefined;
+            const declaration = classMethods[0]!;
+            const resolvedMethod =
+              declaration.body && ts.isIdentifier(declaration.name)
+                ? methods.get(declaration)
+                : undefined;
+            if (resolvedMethod) {
+              supportedCallExpression = true;
+              target = resolvedMethod;
+              if (hasErrors(node) || hasBindingErrors(declaration)) {
+                unresolvedReason = 'INVALID_BINDING';
+              }
+            } else {
+              unsupportedReason = 'CALL_EXPRESSION_UNSUPPORTED';
+            }
+          } else if (classMethods.length === 1) {
+            const sameClass = memberDeclarations.every(
+              (declaration) => declaration.parent === classMethods[0]!.parent,
+            );
+            if (sameClass) {
+              unsupportedReason = 'OVERLOAD_UNSUPPORTED';
+            } else {
+              supportedCallExpression = true;
+              ambiguous = true;
+            }
+          } else {
+            unsupportedReason = 'CALL_EXPRESSION_UNSUPPORTED';
+          }
         }
-        const functionDeclarations =
-          symbol?.declarations?.filter(ts.isFunctionDeclaration) ?? [];
-        if (
-          symbol &&
-          symbol.declarations?.length &&
-          functionDeclarations.length === 0
-        )
-          unsupportedReason ??=
-            symbol.flags & ts.SymbolFlags.Value
-              ? 'CALL_TARGET_UNSUPPORTED'
-              : 'TYPE_ONLY_BINDING';
-        if (
-          symbol &&
-          functionDeclarations.length &&
-          symbol.declarations &&
-          symbol.declarations.length !== functionDeclarations.length
-        )
-          unsupportedReason ??= 'MERGED_DECLARATION_UNSUPPORTED';
-        if (
-          functionDeclarations.length > 1 &&
-          functionDeclarations.filter((entry) => entry.body).length === 1 &&
-          functionDeclarations.some((entry) => !entry.body)
-        )
-          unsupportedReason = 'OVERLOAD_UNSUPPORTED';
-        if (
-          functionDeclarations.length > 0 &&
-          functionDeclarations.every((entry) => !entry.body)
-        )
-          unsupportedReason ??= 'CALL_TARGET_UNSUPPORTED';
-        const declaration =
-          symbol?.declarations?.length === 1 &&
-          ts.isFunctionDeclaration(symbol.declarations[0]!)
-            ? symbol.declarations[0]
-            : undefined;
-        if (
-          importedFile &&
-          declaration &&
-          declaration.getSourceFile() !== importedFile
-        )
-          unsupportedReason = 'REEXPORT_UNSUPPORTED';
-        const target =
-          declaration &&
-          (!importedFile || declaration.getSourceFile() === importedFile)
-            ? declarations.get(declaration)
-            : undefined;
-        const unresolvedReason =
-          symbol && written.has(symbol)
-            ? 'MUTATED_BINDING'
-            : target &&
-                (hasErrors(node) ||
-                  (declaration && hasBindingErrors(declaration)) ||
-                  (importBinding && hasErrors(importBinding)))
-              ? 'INVALID_BINDING'
-              : undefined;
-        const ambiguous =
-          functionDeclarations.filter((entry) => entry.body).length > 1;
+
         const status =
-          !owner || !ts.isIdentifier(node.expression) || unsupportedReason
+          !owner || !supportedCallExpression || unsupportedReason
             ? 'unsupported'
             : ambiguous
               ? 'ambiguous'
@@ -717,7 +924,9 @@ export function extractFacts(
       if (ts.isFunctionLike(node)) {
         const functionOwner = ts.isFunctionDeclaration(node)
           ? declarations.get(node)
-          : undefined;
+          : ts.isArrowFunction(node) || ts.isFunctionExpression(node)
+            ? callableOwners.get(node)
+            : undefined;
         const methodOwner = ts.isMethodDeclaration(node)
           ? methods.get(node)
           : undefined;
@@ -747,6 +956,30 @@ export function extractFacts(
       ok: false,
       code: 'RESOURCE_LIMIT',
       message: 'Relationship site limit exceeded',
+    };
+  const extractedTests = extractTests({
+    snapshotId: base.snapshotId,
+    checker,
+    sourceFiles,
+    files,
+    declarations,
+    methods,
+    constCallables,
+    written,
+    evidence,
+    hasErrors,
+    hasBindingErrors,
+    diagnostics,
+  });
+  if (
+    extractedTests.tests.length > limits.maxDeclarations ||
+    extractedTests.testSteps.length > limits.maxRelations ||
+    extractedTests.testLinks.length > limits.maxRelations
+  )
+    return {
+      ok: false,
+      code: 'RESOURCE_LIMIT',
+      message: 'Test extraction output exceeded declared limits',
     };
   const counts = {
     files: base.files.length,
@@ -827,11 +1060,21 @@ export function extractFacts(
               : 'complete',
         'imports.v1': 'not_analyzed',
         'references.v1': 'partial',
-        'test_behavior.v1': 'not_analyzed',
+        'property_calls.v1': 'partial',
+        'arrow_functions.v1': 'partial',
+        'test_behavior.v1':
+          extractedTests.tests.length > 0 ? 'partial' : 'not_analyzed',
         'decorators.v1': decoratorCount > 0 ? 'unsupported' : 'not_analyzed',
         'framework_wiring.v1': 'not_analyzed',
         'constructors.v1': 'not_analyzed',
       },
+      ...(extractedTests.tests.length > 0
+        ? {
+            tests: extractedTests.tests,
+            testSteps: extractedTests.testSteps,
+            testLinks: extractedTests.testLinks,
+          }
+        : {}),
     },
     ...(contextDiagnostics === undefined ? {} : { contextDiagnostics }),
   };
@@ -847,6 +1090,28 @@ function collectSemanticDiagnosticFiles(
     if (sourceSet.has(file)) selected.add(file);
   };
   function addDirectTarget(file: ts.SourceFile, expression: ts.Expression) {
+    if (
+      ts.isPropertyAccessExpression(expression) &&
+      !ts.isPropertyAccessChain(expression)
+    ) {
+      const declarations =
+        checker.getSymbolAtLocation(expression.name)?.declarations ?? [];
+      const methods = declarations.filter(
+        (declaration): declaration is ts.MethodDeclaration =>
+          ts.isMethodDeclaration(declaration) &&
+          ts.isClassLike(declaration.parent),
+      );
+      if (
+        declarations.length === 1 &&
+        methods.length === 1 &&
+        methods[0]!.body &&
+        ts.isIdentifier(methods[0]!.name)
+      ) {
+        add(file);
+        add(methods[0]!.getSourceFile());
+      }
+      return;
+    }
     if (!ts.isIdentifier(expression)) return;
     let symbol = checker.getSymbolAtLocation(expression),
       importedFile: ts.SourceFile | undefined;
@@ -875,6 +1140,15 @@ function collectSemanticDiagnosticFiles(
     ) {
       add(file);
       add(functions[0]!.getSourceFile());
+      return;
+    }
+    if (
+      declarations.length === 1 &&
+      topLevelConstCallable(declarations[0]!) &&
+      (!importedFile || declarations[0]!.getSourceFile() === importedFile)
+    ) {
+      add(file);
+      add(declarations[0]!.getSourceFile());
     }
   }
   function addReferenceTarget(file: ts.SourceFile, expression: ts.Expression) {
@@ -903,6 +1177,20 @@ function collectSemanticDiagnosticFiles(
       referenceOwner = false,
     ): void {
       if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        if (
+          (ts.isIdentifier(callee) &&
+            (callee.text === 'describe' ||
+              callee.text === 'it' ||
+              callee.text === 'test')) ||
+          (ts.isPropertyAccessExpression(callee) &&
+            ts.isIdentifier(callee.expression) &&
+            (callee.expression.text === 'describe' ||
+              callee.expression.text === 'it' ||
+              callee.expression.text === 'test'))
+        ) {
+          add(file);
+        }
         if (callOwner) addDirectTarget(file, node.expression);
         if (referenceOwner)
           for (const argument of node.arguments) {
@@ -915,7 +1203,14 @@ function collectSemanticDiagnosticFiles(
       }
       if (ts.isFunctionLike(node)) {
         const functionOwner =
-            ts.isFunctionDeclaration(node) && node.name && node.body,
+            (ts.isFunctionDeclaration(node) && node.name && node.body) ||
+            ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+              node.parent &&
+              topLevelConstCallable(
+                ts.isParenthesizedExpression(node.parent)
+                  ? node.parent.parent
+                  : node.parent,
+              ) !== undefined),
           methodOwner =
             ts.isMethodDeclaration(node) &&
             ts.isIdentifier(node.name) &&

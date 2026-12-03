@@ -114,7 +114,18 @@ export function TracePanel(props: Props) {
           </div>
           <details>
             <summary>Applied query limits</summary>
-            <pre>{JSON.stringify(graph.meta.appliedLimits, null, 2)}</pre>
+            <dl className="limits-list">
+              {Object.entries(graph.meta.appliedLimits).map(([key, value]) => (
+                <div key={key} className="limits-row">
+                  <dt>
+                    {key
+                      .replace(/([A-Z])/g, ' $1')
+                      .replace(/^./, (ch) => ch.toUpperCase())}
+                  </dt>
+                  <dd>{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
           </details>
         </div>
       ) : null}
@@ -200,8 +211,8 @@ export function TracePanel(props: Props) {
         </ol>
       ) : graph && root && !props.graphLoading ? (
         <p className="empty-state">
-          No returned relationships match these filters. This does not establish
-          that unsupported or unanalysed relationships are absent.
+          No returned relationships match these filters. Unsupported or
+          unanalyzed relationships may still exist.
         </p>
       ) : null}
       {graphProjection?.unknowns.items.length ? (
@@ -251,8 +262,7 @@ export function TracePanel(props: Props) {
             <p className="notice warning">
               {graphProjection.unknowns.total -
                 graphProjection.unknowns.items.length}{' '}
-              additional uncertain observations are omitted from this
-              presentation.
+              more uncertain observations are omitted.
             </p>
           ) : null}
         </section>

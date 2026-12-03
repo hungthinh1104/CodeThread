@@ -29,10 +29,10 @@ export function useStandaloneTheme() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     const root = document.documentElement;
     if (theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = theme;
-    if (!hydrated) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};

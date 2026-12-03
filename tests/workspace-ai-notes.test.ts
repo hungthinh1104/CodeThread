@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import type { AiContextPacket } from '@codethread/contracts';
 import { analyzeManifest, COMPILER_PROFILE } from '@codethread/symbol-indexer';
 import { createInvestigation } from '@codethread/trace-engine';
 import { createMockProvider } from '../scripts/ai/index.ts';
@@ -79,14 +78,18 @@ function createInMemoryAiService() {
   };
 
   const provider = createMockProvider(async (input) => {
-    const packet = JSON.parse(
-      input.userPrompt.split('\n\n').at(-1)!,
-    ) as AiContextPacket;
+    const packet = JSON.parse(input.userPrompt.split('\n\n').at(-1)!) as {
+      symbols: { id: string }[];
+      relations: {
+        id: string;
+        from: string;
+        to: string | null;
+        siteEv: string;
+      }[];
+    };
     const isPath = input.userPrompt.includes('Task: explain_path');
     const firstRel = packet.relations[0]!;
-    const targetSym = packet.symbols.find(
-      (sym) => sym.id === firstRel.targetSymbolId,
-    );
+    const targetSym = packet.symbols.find((sym) => sym.id === firstRel.to);
     return {
       summary: isPath
         ? 'entry reaches leaf through mid via two exact static calls.'
@@ -98,8 +101,8 @@ function createInMemoryAiService() {
             : 'entry statically calls mid.',
           claimType: 'observed_fact',
           assertedRelation: 'exact_call',
-          evidenceIds: [firstRel.siteEvidenceId],
-          symbolIds: [firstRel.sourceSymbolId, firstRel.targetSymbolId!],
+          evidenceIds: [firstRel.siteEv],
+          symbolIds: [firstRel.from, firstRel.to!],
           relationIds: [firstRel.id],
           diagnosticIds: [],
         },
@@ -108,8 +111,8 @@ function createInMemoryAiService() {
           text: 'entry executes at runtime on every HTTP request.',
           claimType: 'observed_fact',
           assertedRelation: 'exact_call',
-          evidenceIds: [firstRel.siteEvidenceId],
-          symbolIds: [firstRel.sourceSymbolId],
+          evidenceIds: [firstRel.siteEv],
+          symbolIds: [firstRel.from],
           relationIds: [firstRel.id],
           diagnosticIds: [],
         },
@@ -119,7 +122,7 @@ function createInMemoryAiService() {
             {
               symbolId: targetSym.id,
               reason: 'Inspect mid to follow its outgoing call to leaf.',
-              supportingEvidenceIds: [firstRel.siteEvidenceId],
+              supportingEvidenceIds: [firstRel.siteEv],
             },
           ]
         : [],

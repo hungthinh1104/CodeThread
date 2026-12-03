@@ -6,6 +6,10 @@ import type { BackendApiRoute } from '../../scripts/backend/http-contracts.ts';
 export const backendContractSource =
   'export function getValue() { return 7; }\n' +
   'export function consumer() { return getValue(); }\n' +
+  'declare function describe(name: string, fn: () => void): void;\n' +
+  'declare function it(name: string, fn: () => void): void;\n' +
+  'declare function expect(value: unknown): { toBe(expected: unknown): void };\n' +
+  "describe('contract', () => { it('invokes getValue', () => { expect(getValue()).toBe(7); }); });\n" +
   Array.from({ length: 51 }, (_, index) => {
     const number = String(index).padStart(3, '0');
     return `export function pageSymbol${number}() { return ${index}; }\n`;
@@ -814,6 +818,125 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
               },
             },
           },
+        );
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/tests',
+      positive: async () => {
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/tests',
+          `${projectPath()}/tests`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, limit: 25 },
+          },
+        );
+        expect((body.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/tests`, {
+          snapshotId: ctx().snapshotId,
+        });
+        await failure(`${projectPath()}/tests`, 409, 'SNAPSHOT_MISMATCH', {
+          method: 'POST',
+          body: { snapshotId: randomUUID() },
+        });
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/test-trace',
+      positive: async () => {
+        const listed = await success(
+          'POST /v1/scans/:id/projects/:projectId/tests',
+          `${projectPath()}/tests`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, limit: 10 },
+          },
+        );
+        const testId = (listed.items as { id: string }[])[0]!.id;
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/test-trace',
+          `${projectPath()}/test-trace`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, testId },
+          },
+        );
+        expect((body.steps as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/test-trace`, {
+          snapshotId: ctx().snapshotId,
+          testId: randomUUID(),
+        });
+        await failure(`${projectPath()}/test-trace`, 409, 'SNAPSHOT_MISMATCH', {
+          method: 'POST',
+          body: { snapshotId: randomUUID(), testId: randomUUID() },
+        });
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+      positive: async () => {
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+          `${projectPath()}/symbol-tests`,
+          {
+            method: 'POST',
+            body: {
+              snapshotId: ctx().snapshotId,
+              symbolId: ctx().getValueId,
+              limit: 25,
+            },
+          },
+        );
+        expect((body.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/symbol-tests`, {
+          snapshotId: ctx().snapshotId,
+          symbolId: ctx().getValueId,
+        });
+        await failure(
+          `${projectPath()}/symbol-tests`,
+          409,
+          'SNAPSHOT_MISMATCH',
+          {
+            method: 'POST',
+            body: {
+              snapshotId: randomUUID(),
+              symbolId: ctx().getValueId,
+            },
+          },
+        );
+      },
+    },
+    {
+      route: 'GET /v1/scans/:id/projects/:projectId/files/content',
+      positive: async () => {
+        const body = await success(
+          'GET /v1/scans/:id/projects/:projectId/files/content',
+          `${projectPath()}/files/content?path=${encodeURIComponent('index.ts')}`,
+        );
+        expect(body).toMatchObject({
+          snapshotId: ctx().snapshotId,
+          filePath: 'index.ts',
+        });
+        expect(body.text).toBe(source);
+      },
+      negative: async () => {
+        await failure(`${projectPath()}/files/content`, 400, 'INVALID_REQUEST');
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('../escape.ts')}`,
+          400,
+          'INVALID_REQUEST',
+        );
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('missing.ts')}`,
+          404,
+          'NOT_FOUND',
         );
       },
     },

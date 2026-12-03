@@ -23,6 +23,8 @@ export {
   hashAiContextPacket,
 } from './packet.ts';
 export type { BuiltAiPrompt } from './packet.ts';
+export { decodeAiModelAliases, encodePacketForPrompt } from './prompt-codec.ts';
+export type { AiPromptAliasMap, EncodedPromptPacket } from './prompt-codec.ts';
 export { redactSecrets } from './redact.ts';
 export type { RedactionResult } from './redact.ts';
 export {

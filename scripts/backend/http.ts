@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { URL } from 'node:url';
+import { TraceError } from '@codethread/trace-engine';
 import { z, ZodError } from 'zod';
 import type { AiConfig } from '../ai/config.ts';
 import {
@@ -172,23 +173,52 @@ export function makeApi(
         });
         responseRoute = 'GET /v1/scans/:id/projects/:projectId/symbols';
       } else if (
+        is('GET', 'v1', 'scans', '*', 'projects', '*', 'files', 'content')
+      ) {
+        assertQueryParameters(url, ['path']);
+        const filePath = url.searchParams.get('path');
+        if (!filePath)
+          throw new ServiceError(
+            400,
+            'INVALID_REQUEST',
+            'Query parameter path is required',
+          );
+        result = await queries.fileContent(uuid.parse(p[2]), p[4]!, filePath);
+        responseRoute = 'GET /v1/scans/:id/projects/:projectId/files/content';
+      } else if (
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'neighbors') ||
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'paths') ||
-        is('POST', 'v1', 'scans', '*', 'projects', '*', 'evidence')
+        is('POST', 'v1', 'scans', '*', 'projects', '*', 'evidence') ||
+        is('POST', 'v1', 'scans', '*', 'projects', '*', 'tests') ||
+        is('POST', 'v1', 'scans', '*', 'projects', '*', 'test-trace') ||
+        is('POST', 'v1', 'scans', '*', 'projects', '*', 'symbol-tests')
       ) {
         assertQueryParameters(url);
+        const queryKind = p[5] as
+          | 'neighbors'
+          | 'paths'
+          | 'evidence'
+          | 'tests'
+          | 'test-trace'
+          | 'symbol-tests';
         result = await queries.project(
           uuid.parse(p[2]),
           p[4]!,
-          p[5] as 'neighbors' | 'paths' | 'evidence',
+          queryKind,
           await readJson(req),
         );
         responseRoute =
-          p[5] === 'neighbors'
+          queryKind === 'neighbors'
             ? 'POST /v1/scans/:id/projects/:projectId/neighbors'
-            : p[5] === 'paths'
+            : queryKind === 'paths'
               ? 'POST /v1/scans/:id/projects/:projectId/paths'
-              : 'POST /v1/scans/:id/projects/:projectId/evidence';
+              : queryKind === 'tests'
+                ? 'POST /v1/scans/:id/projects/:projectId/tests'
+                : queryKind === 'test-trace'
+                  ? 'POST /v1/scans/:id/projects/:projectId/test-trace'
+                  : queryKind === 'symbol-tests'
+                    ? 'POST /v1/scans/:id/projects/:projectId/symbol-tests'
+                    : 'POST /v1/scans/:id/projects/:projectId/evidence';
       } else if (
         is('POST', 'v1', 'scans', '*', 'projects', '*', 'ai', 'synthesize')
       ) {
@@ -240,7 +270,34 @@ export function makeApi(
             error: { code: e.code, message: e.message },
           }),
         );
-      else {
+      else if (e instanceof TraceError) {
+        if (e.code === 'INVALID_FACTS') {
+          console.error('API trace integrity error', e);
+          send(
+            res,
+            500,
+            parseBackendErrorResponse({
+              error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
+            }),
+          );
+        } else {
+          const status =
+            e.code === 'ENTITY_NOT_FOUND' || e.code === 'SNAPSHOT_NOT_FOUND'
+              ? 404
+              : e.code === 'RESOURCE_LIMIT'
+                ? 413
+                : e.code === 'HASH_MISMATCH' || e.code === 'SOURCE_UNAVAILABLE'
+                  ? 409
+                  : 400;
+          send(
+            res,
+            status,
+            parseBackendErrorResponse({
+              error: { code: e.code, message: e.message },
+            }),
+          );
+        }
+      } else {
         console.error('API error', e);
         send(
           res,
