@@ -64,7 +64,22 @@ describe('Investigation Workspace M3/M4 BFF routes and contract guards', () => {
     process.env = { ...originalEnv };
   });
 
-  it('validates file-content path safety and response path correspondence', async () => {
+  it('validates projectId safety and file-content path safety and response path correspondence', async () => {
+    for (const unsafeProjectId of ['.', '..', 'a/b', 'a\\b']) {
+      await expect(
+        readBackendProjectFileContent(scanId, {
+          projectId: unsafeProjectId,
+          path: 'src/index.ts',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
+      await expect(
+        queryBackendProjectPaths(scanId, {
+          projectId: unsafeProjectId,
+          request: { snapshotId, fromSymbolId: symbolId, toSymbolId: targetId },
+        }),
+      ).rejects.toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
+    }
+
     await expect(
       readBackendProjectFileContent(scanId, {
         projectId: 'root',

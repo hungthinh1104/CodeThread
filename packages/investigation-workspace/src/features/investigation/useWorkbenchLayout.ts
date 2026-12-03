@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
@@ -63,6 +64,15 @@ export function useWorkbenchLayout() {
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [isMediumDock, setIsMediumDock] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const activeResizeCleanup = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      activeResizeCleanup.current?.();
+      activeResizeCleanup.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     const saved = readStoredLayout();
@@ -173,13 +183,14 @@ export function useWorkbenchLayout() {
           : target === 'inspector-x'
             ? inspectorWidth
             : inspectorHeight;
+      activeResizeCleanup.current?.();
       document.body.classList.add('is-resizing');
 
       const onMove = (moveEvent: globalThis.PointerEvent) => {
         if (target === 'explorer') {
           const maxW = Math.max(
             MIN_EXPLORER_WIDTH,
-            Math.min(MAX_EXPLORER_WIDTH, Math.floor(window.innerWidth * 0.34)),
+            Math.min(MAX_EXPLORER_WIDTH, Math.floor(window.innerWidth * 0.26)),
           );
           setExplorerCollapsed(false);
           setExplorerWidth(
@@ -192,7 +203,7 @@ export function useWorkbenchLayout() {
         } else if (target === 'inspector-x') {
           const maxW = Math.max(
             MIN_INSPECTOR_WIDTH,
-            Math.min(MAX_INSPECTOR_WIDTH, Math.floor(window.innerWidth * 0.38)),
+            Math.min(MAX_INSPECTOR_WIDTH, Math.floor(window.innerWidth * 0.3)),
           );
           setInspectorCollapsed(false);
           setInspectorWidth(
@@ -226,8 +237,12 @@ export function useWorkbenchLayout() {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onEnd);
         window.removeEventListener('pointercancel', onEnd);
+        if (activeResizeCleanup.current === onEnd) {
+          activeResizeCleanup.current = null;
+        }
       };
 
+      activeResizeCleanup.current = onEnd;
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onEnd);
       window.addEventListener('pointercancel', onEnd);

@@ -64,6 +64,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const [filesError, setFilesError] = useState<string | null>(null);
 
   const scanGen = useRef(0);
+  const cancelGen = useRef(0);
   const artifactsGen = useRef(0);
   const filesGen = useRef(0);
   const scanInFlight = useRef(false);
@@ -133,30 +134,42 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   }
 
   async function handleCancelScan() {
+    const gen = ++cancelGen.current;
     setCancelPending(true);
     setCancelError(null);
     try {
       await cancelAdminScan(scanId);
+      if (gen !== cancelGen.current) return;
       await fetchScan(false);
     } catch (error) {
+      if (gen !== cancelGen.current) return;
       setCancelError(errorMessage(error));
       if (error instanceof ApiFailure && error.status === 409) {
         void fetchScan(false);
       }
     } finally {
-      setCancelPending(false);
+      if (gen === cancelGen.current) setCancelPending(false);
     }
   }
 
   useEffect(() => {
+    ++cancelGen.current;
     setScan(null);
+    setScanError(null);
+    setCancelPending(false);
+    setCancelError(null);
     setProjects([]);
+    setProjectsLoading(false);
+    setProjectsError(null);
     setFiles(null);
+    setFilesLoading(false);
+    setFilesError(null);
     setFilesOffset(0);
     setPollPaused(false);
     void fetchScan(false);
     return () => {
       ++scanGen.current;
+      ++cancelGen.current;
       ++artifactsGen.current;
       ++filesGen.current;
       scanInFlight.current = false;

@@ -125,22 +125,32 @@ export function TestsPanel({
   }
 
   useEffect(() => {
+    ++listGen.current;
+    ++traceGen.current;
     setTests(null);
+    setTestsLoading(false);
+    setTestsError(null);
     setSelectedTestId(null);
     setTrace(null);
+    setTraceLoading(false);
     setTraceError(null);
     if (!scope || hidden) return;
     void loadTests(scope, filterText);
+    return () => {
+      ++listGen.current;
+      ++traceGen.current;
+    };
   }, [scope?.scanId, scope?.projectId, scope?.snapshotId, hidden]);
 
   useEffect(() => {
+    ++reverseGen.current;
     setSymbolTests(null);
     setSymbolTestsError(null);
     if (!scope || !selected || hidden) {
       setSymbolTestsLoading(false);
       return;
     }
-    const gen = ++reverseGen.current;
+    const gen = reverseGen.current;
     setSymbolTestsLoading(true);
     void (async () => {
       try {
@@ -174,6 +184,9 @@ export function TestsPanel({
         if (gen === reverseGen.current) setSymbolTestsLoading(false);
       }
     })();
+    return () => {
+      ++reverseGen.current;
+    };
   }, [
     scope?.scanId,
     scope?.projectId,

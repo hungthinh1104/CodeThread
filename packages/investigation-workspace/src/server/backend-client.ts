@@ -17,28 +17,50 @@ const MAX_AI_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
 const AI_REQUEST_TIMEOUT_MS = 35_000;
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const projectIdSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(
+    (value) =>
+      value !== '.' &&
+      value !== '..' &&
+      !value.includes('/') &&
+      !value.includes('\\') &&
+      !hasControlChar(value),
+    'Project identity must be a single safe path segment.',
+  );
+
 export const workspacePathsBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: findSymbolPathsRequestSchema,
 });
 
 export const workspaceAiBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: aiSynthesizeApiRequestSchema,
 });
 
 export const workspaceTestsBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: listTestsRequestSchema,
 });
 
 export const workspaceTestTraceBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: getTestTraceRequestSchema,
 });
 
 export const workspaceSymbolTestsBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   request: findTestsForSymbolRequestSchema,
 });
 
@@ -48,7 +70,7 @@ const fileContentPathSchema =
   ].shape.filePath;
 
 export const workspaceFileContentBodySchema = z.strictObject({
-  projectId: z.string().min(1).max(256),
+  projectId: projectIdSchema,
   path: fileContentPathSchema,
 });
 
