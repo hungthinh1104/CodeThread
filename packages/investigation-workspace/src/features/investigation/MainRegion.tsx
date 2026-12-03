@@ -74,6 +74,31 @@ type Props = {
   model: MainModel;
 };
 
+const CAPABILITY_LABELS: Record<string, string> = {
+  'declarations.v1': 'Declarations',
+  'relationships.v1': 'Relationships',
+  'named_functions.v1': 'Named functions',
+  'direct_calls.v1': 'Direct calls',
+  'imports.v1': 'Imports',
+  'references.v1': 'Method references',
+  'property_calls.v1': 'Property calls',
+  'arrow_functions.v1': 'Arrow callables',
+  'test_behavior.v1': 'Static tests',
+  'decorators.v1': 'Decorators',
+  'framework_wiring.v1': 'Framework wiring',
+  'constructors.v1': 'Constructors',
+};
+
+function formatCapabilityName(key: string): string {
+  return (
+    CAPABILITY_LABELS[key] ?? key.replace(/\.v\d+$/, '').replace(/_/g, ' ')
+  );
+}
+
+function formatCapabilityStatus(status: string): string {
+  return status.replace(/_/g, ' ');
+}
+
 export function MainRegion({ inert, headingRef, model }: Props) {
   const root = model.selected;
   return (
@@ -264,8 +289,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
                 {Object.entries(model.session.coverageByCapability).map(
                   ([capability, status]) => (
                     <li key={capability}>
-                      <code>{capability}</code>
-                      <span>{status}</span>
+                      <span title={capability}>
+                        {formatCapabilityName(capability)}
+                      </span>
+                      <span>{formatCapabilityStatus(status)}</span>
                     </li>
                   ),
                 )}

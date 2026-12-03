@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { ApiFailure } from '../investigation/api.ts';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import {
   cancelAdminScan,
@@ -139,6 +140,9 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
       await fetchScan(false);
     } catch (error) {
       setCancelError(errorMessage(error));
+      if (error instanceof ApiFailure && error.status === 409) {
+        void fetchScan(false);
+      }
     } finally {
       setCancelPending(false);
     }
@@ -369,7 +373,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   <div className="scan-actions">
                     <span className="muted small" role="status">
                       {pollPaused
-                        ? 'Automatic polling paused after repeated errors. Select Retry status check to resume.'
+                        ? 'Automatic polling paused after repeated errors. Select Refresh to resume.'
                         : 'Polling status automatically while active…'}
                     </span>
                   </div>

@@ -5,7 +5,7 @@ import {
   trustedLocalRequest,
 } from '../../../../../server/http.ts';
 import { cancelBackendScan } from '../../../../../server/backend-client.ts';
-import { WorkspaceBffError } from '../../../../../server/workspace-bff.ts';
+import { assertEmptyBody } from '../../../../../server/workspace-bff.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,13 +28,7 @@ export async function POST(
         },
         400,
       );
-    const length = Number(request.headers.get('content-length') ?? 0);
-    if (length > 0)
-      throw new WorkspaceBffError(
-        400,
-        'INVALID_REQUEST',
-        'Scan cancellation requires an empty request body.',
-      );
+    await assertEmptyBody(request);
     const { id } = await context.params;
     return jsonResponse(await cancelBackendScan(id));
   } catch (error) {

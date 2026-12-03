@@ -304,7 +304,7 @@ export function useWorkspaceSession(input: SessionInput) {
     if (!repository) return;
     if (!repository.activeScanId) {
       reportWorkspaceError(
-        'This repository has no active scan. Run a scan via the local backend API before opening it here.',
+        'This repository has no active scan. Run a scan in Repositories before opening it here.',
       );
       return;
     }

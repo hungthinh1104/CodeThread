@@ -106,12 +106,14 @@ export function useWorkbenchLayout() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     const root = document.documentElement;
     if (theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = theme;
-  }, [theme]);
+  }, [theme, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
     const root = document.documentElement;
     root.style.setProperty(
       '--ct-explorer-col',
@@ -126,6 +128,7 @@ export function useWorkbenchLayout() {
       inspectorCollapsed ? '38px' : `${inspectorHeight}px`,
     );
   }, [
+    hydrated,
     explorerCollapsed,
     explorerWidth,
     inspectorCollapsed,

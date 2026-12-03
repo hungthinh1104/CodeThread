@@ -287,7 +287,7 @@ export function PathsPanel(props: Props) {
                   {props.aiEnabled && props.onExplainPath && target ? (
                     <button
                       type="button"
-                      className="small-btn"
+                      className="btn-subtle small-btn"
                       onClick={() => props.onExplainPath?.(target, depth)}
                     >
                       Explain path
@@ -297,83 +297,97 @@ export function PathsPanel(props: Props) {
               </div>
               {result.paths.length ? (
                 <ol className="relationship-list">
-                  {result.paths.map((path, pathIndex) => (
-                    <li
-                      key={`${path.symbolIds.join('>')}-${pathIndex}`}
-                      className="relation-row relation-calls path-result-row"
-                    >
-                      <div className="relation-body">
-                        <div className="relation-head">
-                          <strong className="relation-kind kind-calls">
-                            PATH #{pathIndex + 1}
-                          </strong>
-                          <span className="relation-resolution status-exact">
-                            {path.relationIds.length} hop(s)
+                  {result.paths.map((path, pathIndex) => {
+                    const hasCalls = path.relationIds.some(
+                      (id) => relationById.get(id)?.kind === 'calls',
+                    );
+                    const hasRefs = path.relationIds.some(
+                      (id) => relationById.get(id)?.kind === 'references',
+                    );
+                    const rowTone =
+                      hasRefs && !hasCalls
+                        ? 'relation-references'
+                        : 'relation-calls';
+                    const kindTone =
+                      hasRefs && !hasCalls ? 'kind-references' : 'kind-calls';
+                    const hopCount = path.relationIds.length;
+                    return (
+                      <li
+                        key={`${path.symbolIds.join('>')}-${pathIndex}`}
+                        className={`relation-row ${rowTone} path-result-row`}
+                      >
+                        <div className="relation-body">
+                          <div className="relation-head">
+                            <strong className={`relation-kind ${kindTone}`}>
+                              PATH #{pathIndex + 1}
+                            </strong>
+                            <span className="relation-resolution status-exact">
+                              {hopCount} {hopCount === 1 ? 'hop' : 'hops'}
+                            </span>
+                          </div>
+                          <span className="relation-flow">
+                            {path.symbolIds
+                              .map((id) => symbolById.get(id)?.name ?? id)
+                              .join(' → ')}
                           </span>
-                        </div>
-                        <span className="relation-flow">
-                          {path.symbolIds
-                            .map((id) => symbolById.get(id)?.name ?? id)
-                            .join(' → ')}
-                        </span>
-                        <div className="path-hops">
-                          {path.relationIds.map((relId, hopIndex) => {
-                            const relation = relationById.get(relId);
-                            const nextSymbol = symbolById.get(
-                              path.symbolIds[hopIndex + 1]!,
-                            );
-                            if (!relation) return null;
-                            return (
-                              <div key={relId} className="path-hop-item">
-                                <span className="small muted">
-                                  Hop {hopIndex + 1} (
-                                  {relation.kind.toUpperCase()}
-                                  ):
-                                </span>
-                                <button
-                                  className="btn-ghost"
-                                  type="button"
-                                  onClick={(event) => {
-                                    if (
-                                      result.evidenceRefs.some(
-                                        (ref) =>
-                                          ref.id === relation.siteEvidenceId,
-                                      )
-                                    )
-                                      props.onSelectEvidence(
-                                        relation.siteEvidenceId,
-                                        event.currentTarget,
-                                        relation.id,
-                                        true,
-                                      );
-                                  }}
-                                >
-                                  Inspect evidence
-                                </button>
-                                {nextSymbol ? (
+                          <div className="path-hops">
+                            {path.relationIds.map((relId, hopIndex) => {
+                              const relation = relationById.get(relId);
+                              const nextSymbol = symbolById.get(
+                                path.symbolIds[hopIndex + 1]!,
+                              );
+                              if (!relation) return null;
+                              return (
+                                <div key={relId} className="path-hop-item">
+                                  <span className="small muted">
+                                    Hop {hopIndex + 1} (
+                                    {relation.kind.toUpperCase()}
+                                    ):
+                                  </span>
                                   <button
-                                    className="btn-subtle"
+                                    className="btn-ghost"
                                     type="button"
-                                    onClick={() =>
-                                      props.onFollowSymbol(nextSymbol)
-                                    }
+                                    onClick={(event) => {
+                                      if (
+                                        result.evidenceRefs.some(
+                                          (ref) =>
+                                            ref.id === relation.siteEvidenceId,
+                                        )
+                                      )
+                                        props.onSelectEvidence(
+                                          relation.siteEvidenceId,
+                                          event.currentTarget,
+                                          relation.id,
+                                          true,
+                                        );
+                                    }}
                                   >
-                                    Follow {nextSymbol.name}
+                                    Inspect evidence
                                   </button>
-                                ) : null}
-                              </div>
-                            );
-                          })}
+                                  {nextSymbol ? (
+                                    <button
+                                      className="btn-subtle"
+                                      type="button"
+                                      onClick={() =>
+                                        props.onFollowSymbol(nextSymbol)
+                                      }
+                                    >
+                                      Follow {nextSymbol.name}
+                                    </button>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : (
                 <p className="empty-state">
-                  No exact static path was returned within depth {depth}. This
-                  does not establish that indirect or unanalyzed paths are
-                  absent.
+                  No exact static path found within depth {depth}. Indirect or
+                  unanalyzed paths may still exist.
                 </p>
               )}
             </>

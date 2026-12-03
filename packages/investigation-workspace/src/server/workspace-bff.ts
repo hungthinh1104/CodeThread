@@ -136,7 +136,63 @@ export async function listRepositories() {
   };
 }
 
-export async function parseRequestJson(request: Request): Promise<unknown> {
+export async function assertEmptyBody(request: Request): Promise<void> {
+  const rawLength = request.headers.get('content-length');
+  if (rawLength !== null) {
+    const length = Number(rawLength);
+    if (!Number.isFinite(length) || length < 0)
+      throw new WorkspaceBffError(
+        400,
+        'INVALID_REQUEST',
+        'Invalid Content-Length header.',
+      );
+    if (length > MAX_REQUEST_BYTES)
+      throw new WorkspaceBffError(
+        413,
+        'REQUEST_TOO_LARGE',
+        'Request exceeds the local workspace limit.',
+      );
+    if (length > 0)
+      throw new WorkspaceBffError(
+        400,
+        'INVALID_REQUEST',
+        'This endpoint requires an empty request body.',
+      );
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return;
+  let used = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      used += value.byteLength;
+      if (used > MAX_REQUEST_BYTES) {
+        await reader.cancel();
+        throw new WorkspaceBffError(
+          413,
+          'REQUEST_TOO_LARGE',
+          'Request exceeds the local workspace limit.',
+        );
+      }
+      if (used > 0) {
+        await reader.cancel();
+        throw new WorkspaceBffError(
+          400,
+          'INVALID_REQUEST',
+          'This endpoint requires an empty request body.',
+        );
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function parseRequestJson(
+  request: Request,
+  maxBytes = MAX_REQUEST_BYTES,
+): Promise<unknown> {
   const contentType = request.headers
     .get('content-type')
     ?.split(';')[0]
@@ -149,7 +205,7 @@ export async function parseRequestJson(request: Request): Promise<unknown> {
       'JSON request body required.',
     );
   const length = Number(request.headers.get('content-length') ?? 0);
-  if (length > MAX_REQUEST_BYTES)
+  if (length > maxBytes)
     throw new WorkspaceBffError(
       413,
       'REQUEST_TOO_LARGE',
@@ -169,7 +225,7 @@ export async function parseRequestJson(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       used += value.byteLength;
-      if (used > MAX_REQUEST_BYTES) {
+      if (used > maxBytes) {
         await reader.cancel();
         throw new WorkspaceBffError(
           413,

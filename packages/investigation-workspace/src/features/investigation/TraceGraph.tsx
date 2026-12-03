@@ -85,8 +85,8 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       >
         <h3 id="trace-graph-heading">Returned exact relationships</h3>
         <p className="muted small">
-          No exact edges in this projection — all returned items are unresolved
-          or unsupported. Inspect occurrence evidence in the list below.
+          No exact edges in this view. All returned entries are unresolved or
+          unsupported; inspect occurrence evidence below.
         </p>
       </section>
     );
@@ -129,14 +129,6 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
-            <pattern
-              id="trace-dot-grid"
-              width="16"
-              height="16"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="1.5" cy="1.5" r="0.9" className="trace-grid-dot" />
-            </pattern>
             <marker
               id="trace-arrow"
               markerWidth="8"
@@ -182,7 +174,6 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
               );
             })}
           </defs>
-          <rect width="544" height={height} fill="url(#trace-dot-grid)" />
           {visibleRelations.map((relation) => {
             const source = positions.get(relation.sourceSymbolId);
             const targetId = relation.resolution.targetId;

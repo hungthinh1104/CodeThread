@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { URL } from 'node:url';
+import { TraceError } from '@codethread/trace-engine';
 import { z, ZodError } from 'zod';
 import type { AiConfig } from '../ai/config.ts';
 import {
@@ -269,7 +270,23 @@ export function makeApi(
             error: { code: e.code, message: e.message },
           }),
         );
-      else {
+      else if (e instanceof TraceError) {
+        const status =
+          e.code === 'ENTITY_NOT_FOUND' || e.code === 'SNAPSHOT_NOT_FOUND'
+            ? 404
+            : e.code === 'RESOURCE_LIMIT'
+              ? 413
+              : e.code === 'HASH_MISMATCH' || e.code === 'SOURCE_UNAVAILABLE'
+                ? 409
+                : 400;
+        send(
+          res,
+          status,
+          parseBackendErrorResponse({
+            error: { code: e.code, message: e.message },
+          }),
+        );
+      } else {
         console.error('API error', e);
         send(
           res,

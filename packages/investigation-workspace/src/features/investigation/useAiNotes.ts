@@ -139,10 +139,11 @@ export function useAiNotes(input: Input) {
             code: err.code,
             message: err.message,
             retryable:
-              err.status === 429 ||
-              err.status === 502 ||
-              err.status === 503 ||
-              err.status === 504,
+              err.code !== 'AI_DISABLED' &&
+              (err.status === 429 ||
+                err.status === 502 ||
+                err.status === 503 ||
+                err.status === 504),
           });
         } else {
           setError({

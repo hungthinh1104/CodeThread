@@ -14,8 +14,8 @@ import { WorkspaceBffError, workspaceScanIdSchema } from './workspace-bff.ts';
 const DEFAULT_BACKEND_ORIGIN = 'http://127.0.0.1:8765';
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_AI_RESPONSE_BYTES = 64 * 1024;
-const REQUEST_TIMEOUT_MS = 10_000;
-const AI_REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const AI_REQUEST_TIMEOUT_MS = 35_000;
 
 export const workspacePathsBodySchema = z.strictObject({
   projectId: z.string().min(1).max(256),
@@ -42,9 +42,14 @@ export const workspaceSymbolTestsBodySchema = z.strictObject({
   request: findTestsForSymbolRequestSchema,
 });
 
+const fileContentPathSchema =
+  backendApiResponseSchemas[
+    'GET /v1/scans/:id/projects/:projectId/files/content'
+  ].shape.filePath;
+
 export const workspaceFileContentBodySchema = z.strictObject({
   projectId: z.string().min(1).max(256),
-  path: z.string().min(1).max(1024),
+  path: fileContentPathSchema,
 });
 
 const registerRepositoryBodySchema = z.strictObject({
@@ -53,6 +58,7 @@ const registerRepositoryBodySchema = z.strictObject({
 
 const queueScanBodySchema = z.strictObject({
   revision: z.string().trim().min(1).max(1024).default('HEAD'),
+  idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -380,6 +386,16 @@ export async function queryBackendProjectPaths(
     'POST',
     { body: request },
   );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.fromSymbolId !== request.fromSymbolId ||
+    data.toSymbolId !== request.toSymbolId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Path result did not match the requested snapshot or symbols.',
+    );
   return { projectId, result: data };
 }
 
@@ -456,6 +472,12 @@ export async function queryBackendProjectTests(
     'POST',
     { body: request },
   );
+  if (data.meta.snapshotId !== request.snapshotId)
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Test list did not match the requested snapshot.',
+    );
   return { projectId, result: data };
 }
 
@@ -478,6 +500,15 @@ export async function queryBackendProjectTestTrace(
     'POST',
     { body: request },
   );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.test.id !== request.testId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Test trace did not match the requested snapshot or test.',
+    );
   return { projectId, result: data };
 }
 
@@ -500,6 +531,15 @@ export async function queryBackendSymbolTests(
     'POST',
     { body: request },
   );
+  if (
+    data.meta.snapshotId !== request.snapshotId ||
+    data.symbolId !== request.symbolId
+  )
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'Symbol test lookup did not match the requested snapshot or symbol.',
+    );
   return { projectId, result: data };
 }
 
@@ -521,6 +561,12 @@ export async function readBackendProjectFileContent(
     `/v1/scans/${id}/projects/${encodeURIComponent(projectId)}/files/content?path=${encodeURIComponent(path)}`,
     'GET',
   );
+  if (data.filePath !== path)
+    throw new WorkspaceBffError(
+      502,
+      'UPSTREAM_CONTRACT_MISMATCH',
+      'File content response did not match the requested path.',
+    );
   return { projectId, file: data };
 }
 
@@ -567,7 +613,7 @@ export async function queueBackendRepositoryScan(
     {
       body: {
         revision: parsed.data.revision,
-        idempotencyKey: `ws-${randomUUID()}`,
+        idempotencyKey: parsed.data.idempotencyKey ?? `ws-${randomUUID()}`,
       },
     },
   );

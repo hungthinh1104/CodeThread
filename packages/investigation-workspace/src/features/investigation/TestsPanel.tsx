@@ -8,6 +8,7 @@ import type {
 } from '@codethread/contracts';
 import { readViewer } from './api.ts';
 import { errorMessage } from './scoped-api.ts';
+import { TestTraceDetail } from './TestTraceDetail.tsx';
 import type { CodeSymbol, Scope } from './types.ts';
 
 type Props = {
@@ -23,13 +24,13 @@ type Props = {
   onFollowSymbol: (symbol: CodeSymbol) => void;
 };
 
-const PHASE_ORDER = [
-  'beforeAll',
-  'beforeEach',
-  'testBody',
-  'afterEach',
-  'afterAll',
-] as const;
+function plural(count: number, singular: string, pluralForm: string): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+function humanizeToken(value: string): string {
+  return value.replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase());
+}
 
 export function TestsPanel({
   hidden,
@@ -45,6 +46,7 @@ export function TestsPanel({
 
   const [symbolTests, setSymbolTests] =
     useState<FindTestsForSymbolResponse | null>(null);
+  const [symbolTestsLoading, setSymbolTestsLoading] = useState(false);
   const [symbolTestsError, setSymbolTestsError] = useState<string | null>(null);
 
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
@@ -73,6 +75,13 @@ export function TestsPanel({
         },
       });
       if (gen !== listGen.current) return;
+      if (
+        response.projectId !== activeScope.projectId ||
+        response.result.meta.snapshotId !== activeScope.snapshotId
+      ) {
+        setTestsError('Returned tests did not match the active snapshot.');
+        return;
+      }
       setTests(response.result);
     } catch (error) {
       if (gen === listGen.current) setTestsError(errorMessage(error));
@@ -84,6 +93,7 @@ export function TestsPanel({
   async function loadTrace(activeScope: Scope, testId: string) {
     const gen = ++traceGen.current;
     setSelectedTestId(testId);
+    setTrace(null);
     setTraceLoading(true);
     setTraceError(null);
     try {
@@ -98,6 +108,14 @@ export function TestsPanel({
         },
       });
       if (gen !== traceGen.current) return;
+      if (
+        response.projectId !== activeScope.projectId ||
+        response.result.meta.snapshotId !== activeScope.snapshotId ||
+        response.result.test.id !== testId
+      ) {
+        setTraceError('Returned test trace did not match the requested test.');
+        return;
+      }
       setTrace(response.result);
     } catch (error) {
       if (gen === traceGen.current) setTraceError(errorMessage(error));
@@ -118,8 +136,12 @@ export function TestsPanel({
   useEffect(() => {
     setSymbolTests(null);
     setSymbolTestsError(null);
-    if (!scope || !selected || hidden) return;
+    if (!scope || !selected || hidden) {
+      setSymbolTestsLoading(false);
+      return;
+    }
     const gen = ++reverseGen.current;
+    setSymbolTestsLoading(true);
     void (async () => {
       try {
         const response = await readViewer<{
@@ -133,10 +155,23 @@ export function TestsPanel({
             limit: 25,
           },
         });
-        if (gen === reverseGen.current) setSymbolTests(response.result);
+        if (gen !== reverseGen.current) return;
+        if (
+          response.projectId !== scope.projectId ||
+          response.result.meta.snapshotId !== scope.snapshotId ||
+          response.result.symbolId !== selected.id
+        ) {
+          setSymbolTestsError(
+            'Returned symbol test matches did not match the active snapshot.',
+          );
+          return;
+        }
+        setSymbolTests(response.result);
       } catch (error) {
         if (gen === reverseGen.current)
           setSymbolTestsError(errorMessage(error));
+      } finally {
+        if (gen === reverseGen.current) setSymbolTestsLoading(false);
       }
     })();
   }, [
@@ -147,8 +182,6 @@ export function TestsPanel({
     hidden,
   ]);
 
-  const symbolMap = new Map((trace?.symbols ?? []).map((sym) => [sym.id, sym]));
-
   return (
     <section
       id="tests-panel"
@@ -157,10 +190,9 @@ export function TestsPanel({
       hidden={hidden}
       tabIndex={0}
     >
-      <p className="notice" role="note">
-        Static syntax/semantic test trace only. Phase order and links are
-        extracted from pinned source without executing tests or asserting
-        pass/fail results.
+      <p className="muted small">
+        Static syntax and type links from the pinned commit. Tests are not
+        executed.
       </p>
 
       {!scope ? (
@@ -179,40 +211,56 @@ export function TestsPanel({
               aria-labelledby="symbol-tests-heading"
             >
               <h3 id="symbol-tests-heading">
-                Static tests referencing {selected.name}
+                Tests referencing {selected.name}
               </h3>
-              {symbolTestsError ? (
+              {symbolTestsLoading ? (
+                <p className="status-line" role="status">
+                  Checking tests referencing {selected.name}…
+                </p>
+              ) : symbolTestsError ? (
                 <p className="notice error" role="alert">
                   {symbolTestsError}
                 </p>
               ) : symbolTests && symbolTests.items.length > 0 ? (
-                <ul className="result-list">
-                  {symbolTests.items.map(({ test, links }) => (
-                    <li key={test.id}>
-                      <button
-                        type="button"
-                        className={`symbol-result${selectedTestId === test.id ? ' is-selected' : ''}`}
-                        onClick={() => void loadTrace(scope, test.id)}
-                      >
-                        <strong>{test.name}</strong>
-                        <span>
-                          {test.suitePath.length
-                            ? `${test.suitePath.join(' › ')} · `
-                            : ''}
-                          {links.length} static link(s)
-                        </span>
-                        <code>
-                          {test.filePath}:{test.range.start.line}
-                        </code>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
+                <>
+                  <ul className="result-list">
+                    {symbolTests.items.map(({ test, links }) => (
+                      <li key={test.id}>
+                        <button
+                          type="button"
+                          className={`symbol-result${selectedTestId === test.id ? ' is-selected' : ''}`}
+                          onClick={() => void loadTrace(scope, test.id)}
+                        >
+                          <strong>{test.name}</strong>
+                          <span>
+                            {test.suitePath.length
+                              ? `${test.suitePath.join(' › ')} · `
+                              : ''}
+                            {plural(
+                              links.length,
+                              'static link',
+                              'static links',
+                            )}
+                          </span>
+                          <code>
+                            {test.filePath}:{test.range.start.line}
+                          </code>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {symbolTests.meta.truncated ? (
+                    <p className="muted small">
+                      Showing first {symbolTests.items.length} matches (
+                      {symbolTests.meta.truncationReasons.join(', ')}).
+                    </p>
+                  ) : null}
+                </>
+              ) : symbolTests ? (
                 <p className="muted small">
                   No static test links to {selected.name} in this snapshot.
                 </p>
-              )}
+              ) : null}
             </section>
           ) : null}
 
@@ -223,6 +271,7 @@ export function TestsPanel({
             <div className="section-heading-row">
               <h3 id="snapshot-tests-heading">Snapshot tests</h3>
               <form
+                className="inline-filter-form"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void loadTests(scope, filterText);
@@ -230,6 +279,7 @@ export function TestsPanel({
               >
                 <input
                   type="search"
+                  maxLength={256}
                   aria-label="Filter tests"
                   placeholder="Filter by test or suite name"
                   value={filterText}
@@ -258,35 +308,44 @@ export function TestsPanel({
             {tests && tests.items.length === 0 ? (
               <p className="muted small">
                 {filterText.trim()
-                  ? `No static test matches "${filterText.trim()}".`
-                  : 'No static Jest/Vitest test cases found in this project context. Test files may live in another context, or this scan predates test extraction; run a new scan to refresh.'}
+                  ? `No static test matches “${filterText.trim()}”.`
+                  : 'No static Jest/Vitest tests in this project context. Run a new scan if this snapshot predates test extraction.'}
               </p>
             ) : null}
             {tests && tests.items.length > 0 ? (
-              <ul className="result-list">
-                {tests.items.map((test) => (
-                  <li key={test.id}>
-                    <button
-                      type="button"
-                      className={`symbol-result${selectedTestId === test.id ? ' is-selected' : ''}`}
-                      onClick={() => void loadTrace(scope, test.id)}
-                    >
-                      <strong>{test.name}</strong>
-                      <span>
-                        {test.suitePath.length
-                          ? test.suitePath.join(' › ')
-                          : 'Top-level test'}
-                        {test.parameterization !== 'none'
-                          ? ` · ${test.parameterization}`
-                          : ''}
-                      </span>
-                      <code>
-                        {test.filePath}:{test.range.start.line}
-                      </code>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="result-list">
+                  {tests.items.map((test) => (
+                    <li key={test.id}>
+                      <button
+                        type="button"
+                        className={`symbol-result${selectedTestId === test.id ? ' is-selected' : ''}`}
+                        onClick={() => void loadTrace(scope, test.id)}
+                      >
+                        <strong>{test.name}</strong>
+                        <span>
+                          {test.suitePath.length
+                            ? test.suitePath.join(' › ')
+                            : 'Top-level test'}
+                          {test.parameterization !== 'none'
+                            ? ` · ${humanizeToken(test.parameterization)}`
+                            : ''}
+                        </span>
+                        <code>
+                          {test.filePath}:{test.range.start.line}
+                        </code>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {tests.meta.truncated ? (
+                  <p className="muted small">
+                    Showing first {tests.items.length} tests (
+                    {tests.meta.truncationReasons.join(', ')}). Refine the
+                    filter to narrow results.
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </section>
 
@@ -302,121 +361,11 @@ export function TestsPanel({
           ) : null}
 
           {trace ? (
-            <section
-              className="explorer-section"
-              aria-labelledby="active-test-trace-heading"
-            >
-              <div className="section-heading-row">
-                <h3 id="active-test-trace-heading">
-                  Visual Test Trace: {trace.test.name}
-                </h3>
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  onClick={(event) =>
-                    onSelectEvidence(
-                      trace.test.declarationEvidenceId,
-                      event.currentTarget,
-                      undefined,
-                      true,
-                    )
-                  }
-                >
-                  Inspect test source
-                </button>
-              </div>
-              <p className="muted small">
-                {trace.steps.length} step(s) · {trace.links.length} test-to-code
-                link(s) · {trace.symbols.length} production symbol(s)
-              </p>
-              {PHASE_ORDER.map((phase) => {
-                const phaseSteps = trace.steps.filter(
-                  (step) => step.phase === phase,
-                );
-                if (phaseSteps.length === 0) return null;
-                return (
-                  <div key={phase} className="explorer-section">
-                    <h4>{phase}</h4>
-                    <ol className="result-list">
-                      {phaseSteps.map((step) => {
-                        const stepLinks = trace.links.filter(
-                          (link) => link.stepId === step.id,
-                        );
-                        return (
-                          <li key={step.id}>
-                            <div className="trace-row">
-                              <span className="badge">{step.kind}</span>
-                              <span>Step #{step.syntaxOrdinal + 1}</span>
-                              <button
-                                type="button"
-                                className="btn-subtle"
-                                onClick={(event) =>
-                                  onSelectEvidence(
-                                    step.sourceEvidenceId,
-                                    event.currentTarget,
-                                    undefined,
-                                    true,
-                                  )
-                                }
-                              >
-                                Evidence
-                              </button>
-                            </div>
-                            {stepLinks.length > 0 ? (
-                              <ul>
-                                {stepLinks.map((link) => {
-                                  const target =
-                                    link.resolution.status === 'exact'
-                                      ? symbolMap.get(link.resolution.targetId)
-                                      : undefined;
-                                  return (
-                                    <li key={link.id}>
-                                      <span className="badge">{link.kind}</span>{' '}
-                                      <span className="badge">
-                                        {link.resolution.status}
-                                      </span>{' '}
-                                      {target ? (
-                                        <button
-                                          type="button"
-                                          className="btn-subtle"
-                                          onClick={() => onFollowSymbol(target)}
-                                        >
-                                          {target.kind} {target.name} (
-                                          {target.filePath}:
-                                          {target.range.start.line})
-                                        </button>
-                                      ) : (
-                                        <span className="muted small">
-                                          Unresolved/non-exact target
-                                        </span>
-                                      )}{' '}
-                                      <button
-                                        type="button"
-                                        className="btn-subtle"
-                                        onClick={(event) =>
-                                          onSelectEvidence(
-                                            link.siteEvidenceId,
-                                            event.currentTarget,
-                                            undefined,
-                                            true,
-                                          )
-                                        }
-                                      >
-                                        Site
-                                      </button>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </div>
-                );
-              })}
-            </section>
+            <TestTraceDetail
+              trace={trace}
+              onSelectEvidence={onSelectEvidence}
+              onFollowSymbol={onFollowSymbol}
+            />
           ) : null}
         </>
       )}

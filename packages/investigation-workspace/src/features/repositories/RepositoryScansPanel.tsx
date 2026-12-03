@@ -44,10 +44,8 @@ export function RepositoryScansPanel(props: Props) {
           </h2>
           {selectedRepo ? (
             <p className="selected-symbol">
-              <span className="symbol-kind-tag">
-                Gen {selectedRepo.generation}
-              </span>
-              <code>{selectedRepo.id}</code>
+              <span>Generation {selectedRepo.generation}</span>
+              <code title={selectedRepo.id}>{selectedRepo.id.slice(0, 8)}</code>
             </p>
           ) : (
             <p className="muted">
@@ -93,7 +91,7 @@ export function RepositoryScansPanel(props: Props) {
                 >
                   <h3 id="queue-scan-heading">Run scan</h3>
                   <form
-                    className="row-actions"
+                    className="inline-scan-form"
                     onSubmit={(event) => {
                       event.preventDefault();
                       const rev = revisionInput.trim() || 'HEAD';
@@ -101,7 +99,7 @@ export function RepositoryScansPanel(props: Props) {
                     }}
                   >
                     <label
-                      className="small muted"
+                      className="field-label"
                       htmlFor="scan-revision-input"
                     >
                       Revision
@@ -109,6 +107,7 @@ export function RepositoryScansPanel(props: Props) {
                     <input
                       id="scan-revision-input"
                       type="text"
+                      maxLength={1024}
                       value={revisionInput}
                       onChange={(event) => setRevisionInput(event.target.value)}
                       placeholder="HEAD or commit SHA"
@@ -140,7 +139,7 @@ export function RepositoryScansPanel(props: Props) {
                 aria-labelledby="scan-history-heading"
               >
                 <div className="section-heading-row">
-                  <h3 id="scan-history-heading">Recent scans (up to 25)</h3>
+                  <h3 id="scan-history-heading">Recent scans</h3>
                   <button
                     className="btn-ghost"
                     type="button"
@@ -216,8 +215,8 @@ export function RepositoryScansPanel(props: Props) {
                   </ol>
                 ) : !props.scansLoading && !props.scansError ? (
                   <p className="empty-state">
-                    No scans recorded for this repository yet. Submit a scan via
-                    the local backend API to produce a pinned snapshot.
+                    No scans recorded for this repository yet. Run a scan above
+                    to produce a pinned snapshot.
                   </p>
                 ) : null}
               </section>

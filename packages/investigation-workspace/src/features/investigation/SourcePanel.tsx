@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BackendFileContentResponse } from '@codethread/contracts';
-import { readViewer } from './api.ts';
+import { ApiFailure, readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
 import { errorMessage } from './scoped-api.ts';
 import type {
@@ -40,6 +40,7 @@ export function SourcePanel(props: Props) {
   );
   const [fullFileLoading, setFullFileLoading] = useState(false);
   const [fullFileError, setFullFileError] = useState<string | null>(null);
+  const [fullFileRetryable, setFullFileRetryable] = useState(true);
   const fileRequestGen = useRef(0);
 
   const declaration =
@@ -56,6 +57,7 @@ export function SourcePanel(props: Props) {
     setSourceMode('excerpt');
     setFullFile(null);
     setFullFileError(null);
+    setFullFileRetryable(true);
     setFullFileLoading(false);
     ++fileRequestGen.current;
   }, [root?.id, scope?.snapshotId]);
@@ -72,6 +74,7 @@ export function SourcePanel(props: Props) {
     const gen = ++fileRequestGen.current;
     setFullFileLoading(true);
     setFullFileError(null);
+    setFullFileRetryable(true);
     try {
       const response = await readViewer<{
         projectId: string;
@@ -80,9 +83,31 @@ export function SourcePanel(props: Props) {
         projectId: scope.projectId,
         path: root.filePath,
       });
-      if (gen === fileRequestGen.current) setFullFile(response.file);
+      if (gen !== fileRequestGen.current) return;
+      if (
+        response.projectId !== scope.projectId ||
+        response.file.snapshotId !== scope.snapshotId ||
+        response.file.filePath !== root.filePath
+      ) {
+        setFullFileRetryable(false);
+        setFullFileError(
+          'Returned source file did not match the active snapshot and path.',
+        );
+        return;
+      }
+      setFullFile(response.file);
     } catch (error) {
-      if (gen === fileRequestGen.current) setFullFileError(errorMessage(error));
+      if (gen === fileRequestGen.current) {
+        setFullFileRetryable(
+          !(
+            error instanceof ApiFailure &&
+            (error.status === 400 ||
+              error.status === 404 ||
+              error.status === 413)
+          ),
+        );
+        setFullFileError(errorMessage(error));
+      }
     } finally {
       if (gen === fileRequestGen.current) setFullFileLoading(false);
     }
@@ -100,30 +125,10 @@ export function SourcePanel(props: Props) {
         <div className="empty-workbench">
           <p className="empty-state-lead">No symbol selected</p>
           <p className="empty-state-body">
-            Select a symbol in Explorer to view its verified declaration
-            excerpt, static <code>CALLS</code> and <code>REFERENCES</code>, and
-            paths within the pinned snapshot.
+            Choose a repository and symbol in Explorer to read its verified
+            declaration, trace static <code>CALLS</code> and{' '}
+            <code>REFERENCES</code>, inspect paths, or browse static tests.
           </p>
-          <ol className="empty-state-steps">
-            <li>
-              Pick a <strong>repository</strong> and a{' '}
-              <strong>project context</strong> in Explorer.
-            </li>
-            <li>
-              Search a function or method name, then select it as the root of
-              your investigation.
-            </li>
-            <li>
-              Read the declaration here, then use <strong>Trace</strong> (who it
-              calls and who calls it), <strong>Paths</strong> (how it reaches
-              another symbol) and <strong>Tests</strong> (which static tests
-              touch it).
-            </li>
-            <li>
-              Select any relationship to verify its exact source in the Evidence
-              dock. Anything the analyzer cannot prove stays <em>unknown</em>.
-            </li>
-          </ol>
         </div>
       ) : null}
       {root && props.evidenceLoading ? (
@@ -153,25 +158,29 @@ export function SourcePanel(props: Props) {
               </code>
             </div>
             <div className="row-actions">
-              <button
-                type="button"
-                className={
-                  sourceMode === 'excerpt' ? 'btn-primary' : 'btn-subtle'
-                }
-                aria-pressed={sourceMode === 'excerpt'}
-                onClick={() => setSourceMode('excerpt')}
+              <div
+                className="segmented-control"
+                role="group"
+                aria-label="Source view"
               >
-                Excerpt
-              </button>
-              <button
-                type="button"
-                className={sourceMode === 'full' ? 'btn-primary' : 'btn-subtle'}
-                aria-pressed={sourceMode === 'full'}
-                disabled={!scope}
-                onClick={() => void openFullFile()}
-              >
-                Full file
-              </button>
+                <button
+                  type="button"
+                  className={`segment-btn${sourceMode === 'excerpt' ? ' is-active' : ''}`}
+                  aria-pressed={sourceMode === 'excerpt'}
+                  onClick={() => setSourceMode('excerpt')}
+                >
+                  Excerpt
+                </button>
+                <button
+                  type="button"
+                  className={`segment-btn${sourceMode === 'full' ? ' is-active' : ''}`}
+                  aria-pressed={sourceMode === 'full'}
+                  disabled={!scope}
+                  onClick={() => void openFullFile()}
+                >
+                  Full file
+                </button>
+              </div>
               <button
                 id="inspect-declaration-evidence"
                 className="btn-subtle"
@@ -195,9 +204,11 @@ export function SourcePanel(props: Props) {
             ) : fullFileError ? (
               <div className="notice error" role="alert">
                 <span>{fullFileError}</span>
-                <button type="button" onClick={() => void openFullFile()}>
-                  Retry file
-                </button>
+                {fullFileRetryable ? (
+                  <button type="button" onClick={() => void openFullFile()}>
+                    Retry file
+                  </button>
+                ) : null}
               </div>
             ) : fullFile ? (
               <>
@@ -210,9 +221,8 @@ export function SourcePanel(props: Props) {
                 <div className="code-frame-footer">
                   <code className="hash">SHA-256 {fullFile.contentHash}</code>
                   <span className="caption">
-                    Complete verified file ({fullFile.lineCount} lines,{' '}
-                    {fullFile.byteLength} bytes) from snapshot {root.snapshotId}
-                    .
+                    {fullFile.lineCount} lines · {fullFile.byteLength} bytes ·
+                    snapshot {root.snapshotId}
                   </span>
                 </div>
               </>
@@ -228,8 +238,7 @@ export function SourcePanel(props: Props) {
                   SHA-256 {declaration.evidence.contentHash}
                 </code>
                 <span className="caption">
-                  Exact verified excerpt from snapshot {root.snapshotId}; switch
-                  to Full file to view the complete committed source.
+                  Verified excerpt · snapshot {root.snapshotId}
                 </span>
               </div>
             </>

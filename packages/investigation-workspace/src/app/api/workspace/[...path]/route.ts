@@ -64,7 +64,10 @@ export async function POST(
         'INVALID_REQUEST',
         'A valid workspace scan identity is required.',
       );
-    const payload = await parseRequestJson(request);
+    const payload = await parseRequestJson(
+      request,
+      path[0] === 'ai' ? 4 * 1024 : undefined,
+    );
     const sessionId = sessionIdFromCookie(request, scan.data);
     if (path[0] === 'meta') {
       if (!z.strictObject({}).safeParse(payload).success)

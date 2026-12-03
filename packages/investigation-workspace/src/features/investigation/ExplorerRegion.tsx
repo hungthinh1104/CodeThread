@@ -302,7 +302,7 @@ export function ExplorerRegion({
             </nav>
           ) : null}
           <p className="muted small inventory-note">
-            Excerpts only — select a symbol to view verified source.
+            Select a symbol to view verified source.
           </p>
         </section>
         {model.notice ? (

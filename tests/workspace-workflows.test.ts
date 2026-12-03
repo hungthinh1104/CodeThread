@@ -528,6 +528,12 @@ describe('Investigation Workspace UX workflows and accessibility regressions', (
       ).toBe(0);
       await page.getByRole('link', { name: 'Open context' }).waitFor();
 
+      // 3a. Verify Files tab loads strictly validated file rows and path filter works.
+      await page.getByRole('tab', { name: /Files \(/i }).click();
+      await page.locator('#scan-file-filter').waitFor();
+      await page.fill('#scan-file-filter', 'index.ts');
+      await page.getByText(/on page/i).waitFor();
+
       const rememberedAfterViewingB = await page.evaluate(() =>
         sessionStorage.getItem('codethread-workspace-scan'),
       );

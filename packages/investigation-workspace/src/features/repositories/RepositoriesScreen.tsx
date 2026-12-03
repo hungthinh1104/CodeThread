@@ -125,8 +125,8 @@ export function RepositoriesScreen() {
     setScanNotice(null);
     try {
       const { scan } = await queueRepositoryScan(repoId, revision);
-      setScanNotice(`Queued scan ${scan.id} (${scan.state})`);
-      await loadScans(repoId);
+      setScanNotice(`Queued scan ${scan.id.slice(0, 8)} (${scan.state})`);
+      await Promise.all([loadScans(repoId), refreshAll()]);
     } catch (error) {
       setScanSubmitError(errorMessage(error));
     } finally {
@@ -140,7 +140,11 @@ export function RepositoriesScreen() {
         screen="repositories"
         title="Repositories"
         activeScanId={selectedRepo?.activeScanId ?? null}
-        context={selectedRepo ? <span>{selectedRepo.label}</span> : null}
+        context={
+          selectedRepo ? (
+            <span className="header-context-repo">{selectedRepo.label}</span>
+          ) : null
+        }
         actions={
           <button
             className="btn-subtle"
@@ -156,7 +160,7 @@ export function RepositoriesScreen() {
       <div className="admin-grid">
         <aside className="region explorer" aria-labelledby="intake-heading">
           <div className="region-title pane-header">
-            <h2 id="intake-heading">Repositories</h2>
+            <h2 id="intake-heading">Workspace repositories</h2>
           </div>
           <div className="pane-body">
             <h3>Service status</h3>
@@ -167,13 +171,17 @@ export function RepositoriesScreen() {
               aria-labelledby="register-repo-heading"
             >
               <h3 id="register-repo-heading">Register local repository</h3>
-              <form onSubmit={(event) => void handleRegisterRepository(event)}>
-                <label className="small muted" htmlFor="repo-locator-input">
+              <form
+                className="stack-form"
+                onSubmit={(event) => void handleRegisterRepository(event)}
+              >
+                <label className="field-label" htmlFor="repo-locator-input">
                   Local path beneath allowed root
                 </label>
                 <input
                   id="repo-locator-input"
                   type="text"
+                  maxLength={4096}
                   placeholder="/path/to/local/repo"
                   value={locatorInput}
                   onChange={(event) => setLocatorInput(event.target.value)}
@@ -237,9 +245,8 @@ export function RepositoriesScreen() {
                 </ul>
               ) : !loading && !loadError ? (
                 <p className="muted small">
-                  No repositories indexed yet. Register and scan a local
-                  repository via the loopback backend API before inspecting it
-                  here.
+                  No repositories registered yet. Enter a local Git path above
+                  to register one.
                 </p>
               ) : null}
             </section>
