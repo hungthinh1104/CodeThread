@@ -229,24 +229,29 @@ export function EvidenceInspector(props: Props) {
                         : ''}
                   </span>
                 </div>
+                <p className="evidence-hint">
+                  {props.evidenceRole === 'declaration'
+                    ? 'Active declaration proof. Select any call in Trace, hop in Paths, or citation in Notes to compare call-site code here.'
+                    : 'Pinned call-site proof — stays open side by side while you explore.'}
+                </p>
                 <dl className="evidence-meta">
                   <div>
                     <dt>Source</dt>
                     <dd>
-                      <code>{props.item.filePath}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Location</dt>
-                    <dd>
-                      Line {props.item.evidence.range.start.line}, column{' '}
-                      {props.item.evidence.range.start.column}
+                      <code>
+                        {props.item.filePath}:
+                        {props.item.evidence.range.start.line}:
+                        {props.item.evidence.range.start.column}
+                      </code>
                     </dd>
                   </div>
                   <div>
                     <dt>SHA-256</dt>
                     <dd>
-                      <code className="hash">
+                      <code
+                        className="hash"
+                        title={props.item.evidence.contentHash}
+                      >
                         {props.item.evidence.contentHash}
                       </code>
                     </dd>

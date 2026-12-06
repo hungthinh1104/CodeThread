@@ -135,6 +135,7 @@ export function ExplorerRegion({
               onChange={(event) =>
                 model.onSearchQueryChange(event.currentTarget.value)
               }
+              placeholder="Filter by function, method, or file…"
               maxLength={256}
               autoComplete="off"
               disabled={!model.searchEnabled}
@@ -182,13 +183,19 @@ export function ExplorerRegion({
                       aria-current={isSelected ? 'true' : undefined}
                       onClick={() => model.onChooseSymbol(item)}
                     >
-                      <strong>{item.symbol.name}</strong>
-                      <span>
-                        {item.symbol.kind} · {item.projectLabel}
+                      <span className="symbol-result-head">
+                        <strong>{item.symbol.name}</strong>
+                        <span className="symbol-kind-pill">
+                          {item.symbol.kind}
+                        </span>
                       </span>
+                      {model.searchMode === 'repository' ? (
+                        <span className="symbol-project-meta">
+                          {item.projectLabel}
+                        </span>
+                      ) : null}
                       <code>
-                        {item.symbol.filePath}:{item.symbol.range.start.line}:
-                        {item.symbol.range.start.column}
+                        {item.symbol.filePath}:{item.symbol.range.start.line}
                       </code>
                     </button>
                   </li>

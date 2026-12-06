@@ -28,6 +28,7 @@ export type MainModel = {
   graphLoading: boolean;
   graphError: string | null;
   session: SessionProjection | null;
+  projectCount: number;
   activeView: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
@@ -108,6 +109,9 @@ function formatCapabilityStatus(status: string): string {
 
 export function MainRegion({ inert, headingRef, model }: Props) {
   const root = model.selected;
+  const traceCount =
+    (model.graph?.graph.relations.length ?? 0) +
+    (model.graph?.unknowns.items.length ?? 0);
   return (
     <main
       className="region main-region"
@@ -162,6 +166,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'source'}
             aria-controls="source-panel"
             tabIndex={model.activeView === 'source' ? 0 : -1}
+            title="Read verified source declaration and direct connections"
             onClick={() => model.onViewChange('source')}
           >
             Source
@@ -173,9 +178,15 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'trace'}
             aria-controls="trace-panel"
             tabIndex={model.activeView === 'trace' ? 0 : -1}
+            title="Inspect direct callers, callees, references, and unknowns"
             onClick={() => model.onViewChange('trace')}
           >
             Trace
+            {root && traceCount > 0 ? (
+              <span className="tab-count" aria-hidden="true">
+                {traceCount}
+              </span>
+            ) : null}
           </button>
           <button
             id="paths-tab"
@@ -184,6 +195,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'paths'}
             aria-controls="paths-panel"
             tabIndex={model.activeView === 'paths' ? 0 : -1}
+            title="Find multi-hop static call chains to another symbol"
             onClick={() => model.onViewChange('paths')}
           >
             Paths
@@ -195,6 +207,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'tests'}
             aria-controls="tests-panel"
             tabIndex={model.activeView === 'tests' ? 0 : -1}
+            title="View static test files and tests referencing this symbol"
             onClick={() => model.onViewChange('tests')}
           >
             Tests
@@ -207,6 +220,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
               aria-selected={model.activeView === 'notes'}
               aria-controls="notes-panel"
               tabIndex={model.activeView === 'notes' ? 0 : -1}
+              title="Draft evidence-bound static notes using AI"
               onClick={() => model.onViewChange('notes')}
             >
               Notes
@@ -221,11 +235,15 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             hidden={model.activeView !== 'source'}
             scope={model.scope}
             root={root}
+            graph={model.graph}
+            projectCount={model.projectCount}
             evidence={model.evidence}
             evidenceLoading={model.evidenceLoading}
             evidenceError={model.evidenceError}
             onRetryEvidence={model.onRetryEvidence}
             onSelectEvidence={model.onSelectEvidence}
+            onFollowSymbol={model.onFollowSymbol}
+            onOpenTrace={() => model.onViewChange('trace')}
             contextCandidates={model.contextCandidates}
             contextSearchLoading={model.contextSearchLoading}
             contextSearchMessage={model.contextSearchMessage}

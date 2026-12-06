@@ -7,6 +7,7 @@ import type {
   CodeSymbol,
   EvidenceProjection,
   FollowContextProjection,
+  GraphProjection,
   Scope,
 } from './types.ts';
 
@@ -14,6 +15,8 @@ type Props = {
   hidden: boolean;
   scope: Scope | null;
   root: CodeSymbol | null;
+  graph: GraphProjection | null;
+  projectCount: number;
   evidence: EvidenceProjection['items'][number] | null;
   evidenceLoading: boolean;
   evidenceError: string | null;
@@ -23,6 +26,8 @@ type Props = {
     trigger: HTMLButtonElement,
     relationId?: string,
   ) => void;
+  onFollowSymbol: (symbol: CodeSymbol) => void;
+  onOpenTrace: () => void;
   contextCandidates: FollowContextProjection['candidates'];
   contextSearchLoading: boolean;
   contextSearchMessage: string | null;
@@ -112,6 +117,36 @@ export function SourcePanel(props: Props) {
       if (gen === fileRequestGen.current) setFullFileLoading(false);
     }
   }
+
+  const graph = props.graph;
+  const symbolsById = new Map(
+    (graph?.graph.symbols ?? []).map((sym) => [sym.id, sym] as const),
+  );
+  const callersMap = new Map<string, CodeSymbol>();
+  const calleesMap = new Map<string, CodeSymbol>();
+  let nonExactCount = graph?.unknowns.items.length ?? 0;
+  if (root && graph) {
+    for (const rel of graph.graph.relations) {
+      if (rel.resolution.status !== 'exact') {
+        nonExactCount++;
+        continue;
+      }
+      if (
+        rel.resolution.targetId === root.id &&
+        rel.sourceSymbolId !== root.id
+      ) {
+        const src = symbolsById.get(rel.sourceSymbolId);
+        if (src) callersMap.set(src.id, src);
+      } else if (rel.sourceSymbolId === root.id) {
+        const dst = symbolsById.get(rel.resolution.targetId);
+        if (dst) calleesMap.set(dst.id, dst);
+      }
+    }
+  }
+  const callers = [...callersMap.values()];
+  const callees = [...calleesMap.values()];
+  const hasQuickConnections =
+    callers.length > 0 || callees.length > 0 || nonExactCount > 0;
 
   return (
     <section
@@ -234,16 +269,85 @@ export function SourcePanel(props: Props) {
                 startLine={declaration.evidence.range.start.line}
               />
               <div className="code-frame-footer">
-                <code className="hash">
+                <code
+                  className="hash"
+                  title={`SHA-256 ${declaration.evidence.contentHash}`}
+                >
                   SHA-256 {declaration.evidence.contentHash}
                 </code>
                 <span className="caption">
-                  Verified excerpt · snapshot {root.snapshotId}
+                  Verified excerpt · snapshot {root.snapshotId.slice(0, 8)}
                 </span>
               </div>
             </>
           )}
         </div>
+      ) : null}
+      {root && graph ? (
+        <section
+          className="source-connections-card"
+          aria-labelledby="source-connections-heading"
+        >
+          <div className="source-connections-header">
+            <h3 id="source-connections-heading">Direct connections</h3>
+            <button
+              type="button"
+              className="btn-subtle small-btn"
+              onClick={props.onOpenTrace}
+            >
+              Open in Trace
+            </button>
+          </div>
+          {hasQuickConnections ? (
+            <div className="source-connections-groups">
+              {callers.length > 0 ? (
+                <div className="source-connections-row">
+                  <span className="source-connections-label">Called by</span>
+                  <div className="source-connections-chips">
+                    {callers.slice(0, 6).map((sym) => (
+                      <button
+                        key={sym.id}
+                        type="button"
+                        className="btn-subtle source-link-chip"
+                        onClick={() => props.onFollowSymbol(sym)}
+                      >
+                        {sym.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {callees.length > 0 ? (
+                <div className="source-connections-row">
+                  <span className="source-connections-label">Calls</span>
+                  <div className="source-connections-chips">
+                    {callees.slice(0, 8).map((sym) => (
+                      <button
+                        key={sym.id}
+                        type="button"
+                        className="btn-subtle source-link-chip"
+                        onClick={() => props.onFollowSymbol(sym)}
+                      >
+                        {sym.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {nonExactCount > 0 ? (
+                <p className="source-connections-unknowns">
+                  {nonExactCount} unresolved or unsupported observation(s) —
+                  inspect details in Trace.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="muted small source-connections-empty">
+              No direct relations in the current Trace filter. Open Trace to
+              include references or change direction.
+            </p>
+          )}
+        </section>
       ) : null}
       {root && declaration?.status === 'unavailable' ? (
         <p className="notice warning" role="status">
@@ -252,43 +356,64 @@ export function SourcePanel(props: Props) {
         </p>
       ) : null}
       {root ? (
-        <section
-          className="context-matches"
-          aria-labelledby="context-matches-heading"
-        >
-          <h3 id="context-matches-heading">Other compiler projects</h3>
-          <p className="muted small">
-            Locate this declaration in other compiler contexts within the same
-            scan.
-          </p>
-          <button
-            type="button"
-            onClick={props.onFindContexts}
-            disabled={props.contextSearchLoading}
+        props.projectCount > 1 ||
+        props.contextCandidates.length > 0 ||
+        props.contextSearchMessage ? (
+          <section
+            className="context-matches"
+            aria-labelledby="context-matches-heading"
           >
-            {props.contextSearchLoading
-              ? 'Checking contexts…'
-              : 'Find matching project contexts'}
-          </button>
-          {props.contextSearchMessage ? (
-            <p role="status">{props.contextSearchMessage}</p>
-          ) : null}
-          {props.contextCandidates.length ? (
-            <ul className="context-candidate-list">
-              {props.contextCandidates.map((candidate) => (
-                <li key={`${candidate.projectId}:${candidate.snapshotId}`}>
-                  <button
-                    type="button"
-                    onClick={() => props.onChooseContext(candidate)}
-                  >
-                    Open {candidate.projectLabel} · snapshot{' '}
-                    {candidate.snapshotId}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
+            <h3 id="context-matches-heading">Other compiler projects</h3>
+            <p className="muted small">
+              Locate this declaration in other compiler contexts within the same
+              scan.
+            </p>
+            <button
+              type="button"
+              onClick={props.onFindContexts}
+              disabled={props.contextSearchLoading}
+            >
+              {props.contextSearchLoading
+                ? 'Checking contexts…'
+                : 'Find matching project contexts'}
+            </button>
+            {props.contextSearchMessage ? (
+              <p role="status">{props.contextSearchMessage}</p>
+            ) : null}
+            {props.contextCandidates.length ? (
+              <ul className="context-candidate-list">
+                {props.contextCandidates.map((candidate) => (
+                  <li key={`${candidate.projectId}:${candidate.snapshotId}`}>
+                    <button
+                      type="button"
+                      onClick={() => props.onChooseContext(candidate)}
+                    >
+                      Open {candidate.projectLabel} · snapshot{' '}
+                      {candidate.snapshotId}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : (
+          <details className="source-secondary-disclosure">
+            <summary>Other compiler projects</summary>
+            <p className="muted small">
+              Locate this declaration in other compiler contexts within the same
+              scan.
+            </p>
+            <button
+              type="button"
+              onClick={props.onFindContexts}
+              disabled={props.contextSearchLoading}
+            >
+              {props.contextSearchLoading
+                ? 'Checking contexts…'
+                : 'Find matching project contexts'}
+            </button>
+          </details>
+        )
       ) : null}
     </section>
   );

@@ -428,6 +428,7 @@ export function useWorkspaceController() {
       graphLoading: proj.graphLoading,
       graphError: proj.graphError,
       session: ws.session,
+      projectCount: ws.projects?.items.length ?? 0,
       activeView: proj.activeView,
       relationKinds: proj.relationKinds,
       direction: proj.direction,

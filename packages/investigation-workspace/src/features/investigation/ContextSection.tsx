@@ -43,14 +43,24 @@ export function ContextSection(props: Props) {
       {props.workspace ? (
         <div className="context-summary">
           <div className="context-row">
-            <span className="context-key">Scan</span>
-            <code className="context-val">{props.workspace.scanId}</code>
-          </div>
-          <div className="context-row">
             <span className="context-key">Revision</span>
             <span className="context-val">{props.workspace.revision}</span>
           </div>
-          <code className="context-commit">{props.workspace.commitId}</code>
+          <div className="context-row">
+            <span className="context-key">Scan</span>
+            <code
+              className="context-val context-truncate"
+              title={props.workspace.scanId}
+            >
+              {props.workspace.scanId}
+            </code>
+          </div>
+          <code
+            className="context-commit context-truncate"
+            title={props.workspace.commitId}
+          >
+            {props.workspace.commitId}
+          </code>
         </div>
       ) : (
         <p className="muted small context-hint">

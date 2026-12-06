@@ -146,6 +146,11 @@ export function TracePanel(props: Props) {
                 ? symbolById.get(relation.resolution.targetId)
                 : undefined;
             const isSelected = props.selectedRelationId === relation.id;
+            const isIncoming =
+              root !== null &&
+              relation.resolution.status === 'exact' &&
+              relation.resolution.targetId === root.id &&
+              relation.sourceSymbolId !== root.id;
             const resolutionClass =
               relation.resolution.status === 'exact'
                 ? 'status-exact'
@@ -159,6 +164,11 @@ export function TracePanel(props: Props) {
               >
                 <div className="relation-body">
                   <div className="relation-head">
+                    {props.direction === 'both' ? (
+                      <span className="relation-dir-tag">
+                        {isIncoming ? 'Incoming' : 'Outgoing'}
+                      </span>
+                    ) : null}
                     <strong className={`relation-kind kind-${relation.kind}`}>
                       {relation.kind.toUpperCase()}
                     </strong>
@@ -185,6 +195,7 @@ export function TracePanel(props: Props) {
                   <button
                     className="btn-ghost"
                     type="button"
+                    aria-label="Inspect occurrence evidence"
                     onClick={(event) =>
                       props.onSelectEvidence(
                         relation.siteEvidenceId,
@@ -193,11 +204,11 @@ export function TracePanel(props: Props) {
                       )
                     }
                   >
-                    Inspect occurrence evidence
+                    Show call site
                   </button>
                   {relation.resolution.status === 'exact' && target ? (
                     <button
-                      className="btn-primary"
+                      className="btn-subtle"
                       type="button"
                       onClick={() => props.onFollowSymbol(target)}
                     >
@@ -244,6 +255,7 @@ export function TracePanel(props: Props) {
                   <button
                     className="btn-ghost"
                     type="button"
+                    aria-label="Inspect source evidence"
                     onClick={(event) =>
                       props.onSelectEvidence(
                         item.evidenceId,
@@ -251,7 +263,7 @@ export function TracePanel(props: Props) {
                       )
                     }
                   >
-                    Inspect source evidence
+                    Show source
                   </button>
                 </div>
               </li>
