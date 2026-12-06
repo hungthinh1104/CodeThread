@@ -8,6 +8,7 @@ import type {
   CodeSymbol,
   FilePage,
   FollowContextProjection,
+  PathsProjection,
   Scope,
   SearchItem,
 } from './types.ts';
@@ -459,9 +460,13 @@ export function useWorkspaceController() {
       ) => void chooseContextCandidate(candidate),
       ai: {
         ...aiNotes,
-        onExplainPath: (target: CodeSymbol, depth: number) => {
+        onExplainPath: (
+          target: CodeSymbol,
+          depth: number,
+          projection: PathsProjection,
+        ) => {
           proj.chooseView('notes');
-          aiNotes.onExplainPath(target, depth);
+          aiNotes.onExplainPath(target, depth, projection);
         },
       },
     },

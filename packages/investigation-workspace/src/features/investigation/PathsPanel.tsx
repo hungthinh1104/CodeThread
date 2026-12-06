@@ -27,7 +27,11 @@ type Props = {
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
   aiEnabled?: boolean;
-  onExplainPath?: (target: CodeSymbol, depth: number) => void;
+  onExplainPath?: (
+    target: CodeSymbol,
+    depth: number,
+    projection: PathsProjection,
+  ) => void;
 };
 
 export function PathsPanel(props: Props) {
@@ -299,7 +303,9 @@ export function PathsPanel(props: Props) {
                     <button
                       type="button"
                       className="btn-subtle small-btn"
-                      onClick={() => props.onExplainPath?.(target, depth)}
+                      onClick={() =>
+                        props.onExplainPath?.(target, depth, result)
+                      }
                     >
                       Explain path
                     </button>

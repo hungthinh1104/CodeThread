@@ -13,6 +13,7 @@ import type {
   EvidenceProjection,
   FollowContextProjection,
   GraphProjection,
+  PathsProjection,
   Scope,
   SessionProjection,
 } from './types.ts';
@@ -60,12 +61,17 @@ export type MainModel = {
     onPathTargetChange: (symbol: CodeSymbol | null) => void;
     pathDepth: number;
     onPathDepthChange: (depth: number) => void;
+    pathContext: PathsProjection | null;
     loading: boolean;
     notes: AiSynthesisResponse | null;
     error: AiNotesError | null;
     onDraft: () => void;
     onCancel: () => void;
-    onExplainPath: (target: CodeSymbol, depth: number) => void;
+    onExplainPath: (
+      target: CodeSymbol,
+      depth: number,
+      projection: PathsProjection,
+    ) => void;
   };
 };
 
@@ -269,12 +275,15 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             root={root}
             scope={model.scope}
             graph={model.graph}
+            direction={model.direction}
+            relationKinds={model.relationKinds}
             task={model.ai.task}
             onTaskChange={model.ai.onTaskChange}
             pathTarget={model.ai.pathTarget}
             onPathTargetChange={model.ai.onPathTargetChange}
             pathDepth={model.ai.pathDepth}
             onPathDepthChange={model.ai.onPathDepthChange}
+            pathContext={model.ai.pathContext}
             loading={model.ai.loading}
             notes={model.ai.notes}
             error={model.ai.error}

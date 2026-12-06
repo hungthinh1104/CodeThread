@@ -6,6 +6,7 @@ import type {
   AiSynthesisResponse,
   AiTaskKind,
   CodeSymbol,
+  PathsProjection,
   Scope,
 } from './types.ts';
 
@@ -30,6 +31,7 @@ export function useAiNotes(input: Input) {
   const [task, setTask] = useState<AiTaskKind>('explain_trace');
   const [pathTarget, setPathTarget] = useState<CodeSymbol | null>(null);
   const [pathDepth, setPathDepth] = useState(3);
+  const [pathContext, setPathContext] = useState<PathsProjection | null>(null);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<AiSynthesisResponse | null>(null);
   const [error, setError] = useState<AiNotesError | null>(null);
@@ -60,6 +62,7 @@ export function useAiNotes(input: Input) {
     setNotes(null);
     setError(null);
     setPathTarget(null);
+    setPathContext(null);
   }, [
     scope?.scanId,
     scope?.projectId,
@@ -67,6 +70,16 @@ export function useAiNotes(input: Input) {
     root?.id,
     abortInFlight,
   ]);
+
+  const relationKindsKey = relationKinds.join(',');
+  useEffect(() => {
+    ++requestGen.current;
+    abortInFlight();
+    setLoading(false);
+    setNotes(null);
+    setError(null);
+    setPathContext(null);
+  }, [relationKindsKey, direction, abortInFlight]);
 
   const draftNotes = useCallback(
     async (overrides?: {
@@ -200,6 +213,33 @@ export function useAiNotes(input: Input) {
       setLoading(false);
       setNotes(null);
       setError(null);
+      if (nextTask !== 'explain_path') setPathContext(null);
+    },
+    [abortInFlight],
+  );
+
+  const choosePathTarget = useCallback(
+    (nextTarget: CodeSymbol | null) => {
+      ++requestGen.current;
+      abortInFlight();
+      setPathTarget(nextTarget);
+      setPathContext(null);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
+    },
+    [abortInFlight],
+  );
+
+  const choosePathDepth = useCallback(
+    (nextDepth: number) => {
+      ++requestGen.current;
+      abortInFlight();
+      setPathDepth(nextDepth);
+      setPathContext(null);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
     },
     [abortInFlight],
   );
@@ -211,10 +251,15 @@ export function useAiNotes(input: Input) {
   }, [abortInFlight]);
 
   const preparePathExplanation = useCallback(
-    (target: CodeSymbol, depth: number) => {
+    (
+      target: CodeSymbol,
+      depth: number,
+      projection: PathsProjection | null = null,
+    ) => {
       setTask('explain_path');
       setPathTarget(target);
       setPathDepth(depth);
+      setPathContext(projection);
       void draftNotes({ task: 'explain_path', target, depth });
     },
     [draftNotes],
@@ -225,9 +270,10 @@ export function useAiNotes(input: Input) {
     task,
     onTaskChange: chooseTask,
     pathTarget,
-    onPathTargetChange: setPathTarget,
+    onPathTargetChange: choosePathTarget,
     pathDepth,
-    onPathDepthChange: setPathDepth,
+    onPathDepthChange: choosePathDepth,
+    pathContext,
     loading,
     notes,
     error,
