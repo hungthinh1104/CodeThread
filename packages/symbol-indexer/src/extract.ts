@@ -314,7 +314,11 @@ export function extractFacts(
     else if (ts.isShorthandPropertyAssignment(node)) {
       if (!candidateWrittenNames.has(node.name.text)) return;
       const symbol = checker.getShorthandAssignmentValueSymbol(node);
-      if (symbol) written.add(symbol);
+      if (symbol) {
+        written.add(symbol);
+        if (symbol.flags & ts.SymbolFlags.Alias)
+          written.add(checker.getAliasedSymbol(symbol));
+      }
     }
   }
   if (candidateWrittenNames.size > 0) {
@@ -1170,28 +1174,35 @@ function collectSemanticDiagnosticFiles(
       add(methods[0]!.getSourceFile());
     }
   }
+  const testMacroNames = new Set([
+    'describe',
+    'it',
+    'test',
+    'beforeEach',
+    'afterEach',
+    'beforeAll',
+    'afterAll',
+  ]);
+  function isTestMacroCallee(expr: ts.Expression): boolean {
+    let cur = expr;
+    while (ts.isParenthesizedExpression(cur)) cur = cur.expression;
+    if (ts.isIdentifier(cur)) return testMacroNames.has(cur.text);
+    if (ts.isPropertyAccessExpression(cur))
+      return isTestMacroCallee(cur.expression);
+    if (ts.isCallExpression(cur)) return isTestMacroCallee(cur.expression);
+    return false;
+  }
   for (const file of sourceFiles) {
     function visit(
       node: ts.Node,
       callOwner = false,
       referenceOwner = false,
+      inTestMacro = false,
     ): void {
       if (ts.isCallExpression(node)) {
-        const callee = node.expression;
-        if (
-          (ts.isIdentifier(callee) &&
-            (callee.text === 'describe' ||
-              callee.text === 'it' ||
-              callee.text === 'test')) ||
-          (ts.isPropertyAccessExpression(callee) &&
-            ts.isIdentifier(callee.expression) &&
-            (callee.expression.text === 'describe' ||
-              callee.expression.text === 'it' ||
-              callee.expression.text === 'test'))
-        ) {
-          add(file);
-        }
-        if (callOwner) addDirectTarget(file, node.expression);
+        const isTestCall = isTestMacroCallee(node.expression);
+        if (isTestCall) add(file);
+        if (callOwner || inTestMacro) addDirectTarget(file, node.expression);
         if (referenceOwner)
           for (const argument of node.arguments) {
             const access = referenceArgument(argument);
@@ -1200,17 +1211,22 @@ function collectSemanticDiagnosticFiles(
               addReferenceTarget(file, access);
             }
           }
+        if (isTestCall) {
+          ts.forEachChild(node, (child) =>
+            visit(child, callOwner, referenceOwner, true),
+          );
+          return;
+        }
       }
       if (ts.isFunctionLike(node)) {
+        let constParent: ts.Node | undefined = node.parent;
+        while (constParent && ts.isParenthesizedExpression(constParent))
+          constParent = constParent.parent;
         const functionOwner =
             (ts.isFunctionDeclaration(node) && node.name && node.body) ||
             ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
-              node.parent &&
-              topLevelConstCallable(
-                ts.isParenthesizedExpression(node.parent)
-                  ? node.parent.parent
-                  : node.parent,
-              ) !== undefined),
+              constParent !== undefined &&
+              topLevelConstCallable(constParent) !== undefined),
           methodOwner =
             ts.isMethodDeclaration(node) &&
             ts.isIdentifier(node.name) &&
@@ -1226,11 +1242,12 @@ function collectSemanticDiagnosticFiles(
             child,
             child === body && !!ownsCalls,
             child === body && !!(functionOwner || methodOwner),
+            child === body && inTestMacro,
           );
         });
       } else
         ts.forEachChild(node, (child) =>
-          visit(child, callOwner, referenceOwner),
+          visit(child, callOwner, referenceOwner, inTestMacro),
         );
     }
     visit(file);

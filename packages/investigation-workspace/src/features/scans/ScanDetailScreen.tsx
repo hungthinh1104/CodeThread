@@ -60,6 +60,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
 
   const [files, setFiles] = useState<ScanFilesPage | null>(null);
   const [filesOffset, setFilesOffset] = useState(0);
+  const [filesRetryOffset, setFilesRetryOffset] = useState(0);
   const [filesLoading, setFilesLoading] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
 
@@ -121,7 +122,10 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
         setFilesOffset(offset);
       }
     } catch (error) {
-      if (gen === filesGen.current) setFilesError(errorMessage(error));
+      if (gen === filesGen.current) {
+        setFilesRetryOffset(offset);
+        setFilesError(errorMessage(error));
+      }
     } finally {
       if (gen === filesGen.current) setFilesLoading(false);
     }
@@ -473,6 +477,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
           filesOffset={filesOffset}
           filesLoading={filesLoading}
           filesError={filesError}
+          onRetryFiles={() => void fetchFiles(filesRetryOffset)}
           onFilesPage={(offset) => void fetchFiles(offset)}
         />
       </div>

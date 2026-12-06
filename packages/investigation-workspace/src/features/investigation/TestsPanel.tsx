@@ -124,9 +124,12 @@ export function TestsPanel({
     }
   }
 
+  const loadedScopeKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     ++listGen.current;
     ++traceGen.current;
+    loadedScopeKeyRef.current = null;
     setFilterText('');
     setTests(null);
     setTestsLoading(false);
@@ -142,8 +145,11 @@ export function TestsPanel({
   }, [scope?.scanId, scope?.projectId, scope?.snapshotId]);
 
   useEffect(() => {
-    if (!scope || hidden || tests !== null || testsLoading) return;
-    void loadTests(scope, filterText);
+    if (!scope || hidden) return;
+    const scopeKey = `${scope.scanId}:${scope.projectId}:${scope.snapshotId}`;
+    if (loadedScopeKeyRef.current === scopeKey) return;
+    loadedScopeKeyRef.current = scopeKey;
+    void loadTests(scope, '');
   }, [scope?.scanId, scope?.projectId, scope?.snapshotId, hidden]);
 
   useEffect(() => {

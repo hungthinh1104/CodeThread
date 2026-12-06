@@ -9,7 +9,7 @@ import { PostgresError } from 'postgres';
 import { acquireGitRepository } from '../git-source/repository-intake.ts';
 import { analyzeGitRepository } from '../investigation/repository-session.ts';
 import { allowedRepository, digest } from './config.ts';
-import { requestHash } from './database.ts';
+import { requestHash, withScanRead } from './database.ts';
 import type { Database } from './database.ts';
 import type { WorkerLease } from './worker-lease.ts';
 import { persistScan } from './scan-persistence.ts';
@@ -55,6 +55,21 @@ const configurationHash = digest(
   }),
 );
 
+function isTransientPostgresError(error: unknown): boolean {
+  if (!(error instanceof PostgresError)) return false;
+  const code = error.code;
+  if (!code) return true;
+  return (
+    code === '40001' ||
+    code === '40P01' ||
+    code === '55P03' ||
+    code === '57014' ||
+    code.startsWith('08') ||
+    code.startsWith('53') ||
+    code.startsWith('57P')
+  );
+}
+
 export class ScanService {
   private stopped = false;
   private workerRunning = false;
@@ -80,6 +95,7 @@ export class ScanService {
   } | null = null;
   private currentController: AbortController | null = null;
   private currentJobId: string | null = null;
+  private readonly recentCancelled = new Set<string>();
   private readonly db: Database;
   private readonly config: BackendConfig;
   private readonly worker: WorkerLease | undefined;
@@ -213,7 +229,8 @@ export class ScanService {
       FROM codethread.scan_job WHERE repository_id=${repositoryId}
       ORDER BY created_at DESC, id DESC LIMIT 25`;
   }
-  async accept(id: string, revision: string, idempotencyKey: string) {
+  async accept(rawId: string, revision: string, idempotencyKey: string) {
+    const id = rawId.toLowerCase();
     const reqHash = requestHash({
       repositoryId: id,
       revision,
@@ -231,14 +248,14 @@ export class ScanService {
       if (!repo)
         throw new ServiceError(404, 'NOT_FOUND', 'Repository not found');
       const existing = (
-        await db`SELECT id,request_hash,state,analyzer_version,analyzer_build_hash FROM codethread.scan_job
+        await db`SELECT id,request_hash,state,configuration_hash,analyzer_version,analyzer_build_hash FROM codethread.scan_job
         WHERE repository_id=${id} AND idempotency_key=${idempotencyKey}`
       )[0];
       if (existing) {
         const originalBuildRequestHash = requestHash({
           repositoryId: id,
           revision,
-          configurationHash,
+          configurationHash: existing.configuration_hash,
           analyzerVersion: existing.analyzer_version,
           analyzerBuildHash: existing.analyzer_build_hash,
           scope: 'repository',
@@ -288,10 +305,9 @@ export class ScanService {
       return { id: jobId, repositoryId: id, state: 'queued', reused: false };
     });
   }
-  async job(id: string) {
+  async job(id: string, db = this.db) {
     const row = (
-      await this
-        .db`SELECT id,repository_id,generation,state,attempt,revision_selector,
+      await db`SELECT id,repository_id,generation,state,attempt,revision_selector,
       git_commit_oid,git_tree_oid,activation_result,error_code,error_message,created_at,updated_at
       FROM codethread.scan_job WHERE id=${id}`
     )[0];
@@ -299,27 +315,33 @@ export class ScanService {
     return row;
   }
   async projects(jobId: string) {
-    await this.job(jobId);
-    return this
-      .db`SELECT project_id,project_label,status,snapshot_id,diagnostics
-      FROM codethread.scan_project WHERE scan_job_id=${jobId} ORDER BY project_label,project_id LIMIT 32`;
+    return withScanRead(this.db, jobId, async (db) => {
+      await this.job(jobId, db);
+      return db`SELECT project_id,project_label,status,snapshot_id,diagnostics
+        FROM codethread.scan_project WHERE scan_job_id=${jobId}
+        ORDER BY project_label COLLATE "C",project_id COLLATE "C" LIMIT 32`;
+    });
   }
   async files(jobId: string, offset: number) {
-    await this.job(jobId);
-    const count =
-      (
-        await this
-          .db`SELECT count(*)::integer AS total FROM codethread.scan_input_file
-      WHERE scan_job_id=${jobId}`
-      )[0]?.total ?? 0;
-    const items = await this.db`SELECT path,content_hash,git_blob_oid,git_mode
-      FROM codethread.scan_input_file WHERE scan_job_id=${jobId}
-      ORDER BY path COLLATE "C" LIMIT 50 OFFSET ${offset}`;
-    return {
-      items,
-      total: count,
-      nextOffset: offset + items.length < count ? offset + items.length : null,
-    };
+    return withScanRead(this.db, jobId, async (db) => {
+      await this.job(jobId, db);
+      const count =
+        (
+          await db`SELECT count(*)::integer AS total FROM codethread.scan_input_file
+        WHERE scan_job_id=${jobId}`
+        )[0]?.total ?? 0;
+      const items = await db`SELECT path,content_hash,git_blob_oid,git_mode
+        FROM codethread.scan_input_file WHERE scan_job_id=${jobId}
+        ORDER BY path COLLATE "C" LIMIT 50 OFFSET ${offset}`;
+      return {
+        items,
+        total: count,
+        nextOffset:
+          items.length > 0 && offset + items.length < count
+            ? offset + items.length
+            : null,
+      };
+    });
   }
   async publishedSnapshot(jobId: string, projectId: string, db = this.db) {
     const row = (
@@ -342,7 +364,8 @@ export class ScanService {
       );
     return row.snapshot_id as string;
   }
-  async cancel(id: string) {
+  async cancel(rawId: string) {
+    const id = rawId.toLowerCase();
     const rows = await this
       .db`UPDATE codethread.scan_job SET state='cancelled',updated_at=now()
       WHERE id=${id} AND state IN ('queued','running') RETURNING id`;
@@ -352,6 +375,11 @@ export class ScanService {
         'NOT_CANCELLABLE',
         'Scan is missing or terminal',
       );
+    this.recentCancelled.add(id);
+    if (this.recentCancelled.size > 64) {
+      const oldest = this.recentCancelled.values().next().value;
+      if (oldest) this.recentCancelled.delete(oldest);
+    }
     if (this.currentJobId === id) this.currentController?.abort();
     return { id, state: 'cancelled' };
   }
@@ -430,9 +458,11 @@ export class ScanService {
     this.workerPolled = true;
     if (!job) return 'idle';
     if ('exhausted' in job) return 'failed';
+    const jobId = String(job.id).toLowerCase();
+    if (this.stopped || this.recentCancelled.delete(jobId)) return 'failed';
     const controller = new AbortController();
     this.currentController = controller;
-    this.currentJobId = job.id as string;
+    this.currentJobId = jobId;
     const generation = String(job.generation),
       attempt = Number(job.attempt),
       pinnedCommit = job.git_commit_oid as string | null,
@@ -531,7 +561,8 @@ export class ScanService {
       return 'completed';
     } catch (e) {
       this.verifyCurrentBuild();
-      if (e instanceof PostgresError) this.processingFailure = true;
+      const transientPg = isTransientPostgresError(e);
+      if (transientPg) this.processingFailure = true;
       const code =
         e instanceof Error && 'code' in e && typeof e.code === 'string'
           ? e.code
@@ -545,12 +576,12 @@ export class ScanService {
           attempt,
           code,
           message,
-          retry: e instanceof PostgresError,
+          retry: transientPg,
           attempts: 0,
         };
         await this.settleFailure();
       }
-      if (e instanceof PostgresError) {
+      if (transientPg) {
         throw e;
       }
       return 'failed';

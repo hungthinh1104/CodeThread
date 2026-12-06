@@ -166,8 +166,8 @@ AI synthesis is **disabled by default** (`GET /v1/ai/status` returns
 `503 AI_DISABLED` without hydrating snapshots or making outbound requests). When
 `CODETHREAD_AI_ENABLED=1` is set, the backend defaults to a local loopback
 OpenAI-compatible / Ollama endpoint (`http://127.0.0.1:11434/v1`). To use remote
-Gemini (`gemini-2.5-flash` default, override via `CODETHREAD_AI_MODEL`), set
-`CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`, and
+Gemini (`gemini-3.5-flash-lite` default, override via `CODETHREAD_AI_MODEL`),
+set `CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`, and
 `GEMINI_API_KEY` (key sent only via `x-goog-api-key`, never in query strings).
 Every AI claim is checked against the bounded verified `AiContextPacket`
 returned by `BackendQueryService` before transport (`ADR-0010`, `ADR-0011`).

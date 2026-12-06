@@ -217,6 +217,10 @@ function resolveProductionTarget(
   if (ts.isIdentifier(expr)) {
     let symbol = ctx.checker.getSymbolAtLocation(expr);
     if (!symbol) return null;
+    const importBinding =
+      symbol.flags & ts.SymbolFlags.Alias
+        ? symbol.declarations?.[0]
+        : undefined;
     if (symbol.flags & ts.SymbolFlags.Alias) {
       symbol = ctx.checker.getAliasedSymbol(symbol);
     }
@@ -227,14 +231,23 @@ function resolveProductionTarget(
         const target = ctx.declarations.get(decl);
         if (!target) return null;
         if (ctx.written.has(symbol)) return null;
-        if (ctx.hasErrors(callNode) || ctx.hasBindingErrors(decl))
+        if (
+          ctx.hasErrors(callNode) ||
+          ctx.hasBindingErrors(decl) ||
+          (importBinding !== undefined && ctx.hasErrors(importBinding))
+        )
           return { status: 'unresolved', code: 'INVALID_BINDING' };
         return { status: 'exact', target };
       }
       if (ts.isVariableDeclaration(decl)) {
         const target = ctx.constCallables.get(decl);
         if (!target) return null;
-        if (ctx.hasErrors(callNode) || ctx.hasBindingErrors(decl))
+        if (ctx.written.has(symbol)) return null;
+        if (
+          ctx.hasErrors(callNode) ||
+          ctx.hasBindingErrors(decl) ||
+          (importBinding !== undefined && ctx.hasErrors(importBinding))
+        )
           return { status: 'unresolved', code: 'INVALID_BINDING' };
         return { status: 'exact', target };
       }
@@ -451,7 +464,7 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
                       });
                     }
                   }
-                } else if (!mock && !assertion) {
+                } else if (!mock && !assertion && !node.questionDotToken) {
                   const resolved = resolveProductionTarget(
                     ctx,
                     node.expression,

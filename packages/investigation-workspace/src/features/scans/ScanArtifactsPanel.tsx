@@ -21,6 +21,7 @@ type Props = {
   filesOffset: number;
   filesLoading: boolean;
   filesError: string | null;
+  onRetryFiles: () => void;
   onFilesPage: (offset: number) => void;
 };
 
@@ -186,10 +187,7 @@ export function ScanArtifactsPanel(props: Props) {
               {props.filesError ? (
                 <div className="notice error" role="alert">
                   <span>{props.filesError}</span>
-                  <button
-                    type="button"
-                    onClick={() => props.onFilesPage(props.filesOffset)}
-                  >
+                  <button type="button" onClick={props.onRetryFiles}>
                     Retry files
                   </button>
                 </div>

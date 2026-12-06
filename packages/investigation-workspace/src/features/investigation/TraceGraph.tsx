@@ -123,9 +123,9 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       >
         <svg
           className="trace-graph"
-          role="img"
+          role="group"
           aria-label={`Bounded graph with ${symbols.length} returned symbols and ${visibleRelations.length} exact returned relationships.`}
-          viewBox={`0 0 544 ${height}`}
+          viewBox={`0 0 572 ${height}`}
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>

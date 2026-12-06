@@ -227,7 +227,10 @@ export async function openRepository(
       counts,
     );
     const version = outputText(await initial.run(['--version'], 128));
-    if (!/^git version 2\.(?:[3-9][0-9]|[1-9][0-9]{2,})(?:\.|$)/.test(version))
+    const versionMatch = /^git version (\d+)\.(\d+)(?:\.|$)/.exec(version);
+    const major = versionMatch ? Number(versionMatch[1]) : 0,
+      minor = versionMatch ? Number(versionMatch[2]) : 0;
+    if (!versionMatch || major < 2 || (major === 2 && minor < 30))
       throw failure(
         'GIT_UNAVAILABLE',
         'Git 2.30 or newer is required.',

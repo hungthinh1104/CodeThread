@@ -167,7 +167,8 @@ export async function restoreNavigationEntry(params: {
     const id = entry.selectedEvidenceId;
     if (
       id &&
-      (root?.declarationEvidenceId === id ||
+      (entry.evidenceScopedToSnapshot ||
+        root?.declarationEvidenceId === id ||
         projection?.graph.evidenceRefs.some((item) => item.id === id) ||
         projection?.unknowns.items.some((item) => item.evidenceId === id))
     ) {

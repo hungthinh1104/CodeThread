@@ -290,6 +290,7 @@ export function useWorkspaceController() {
       direction: proj.direction,
       selectedRelationId: relationId,
       selectedEvidenceId: id,
+      evidenceScopedToSnapshot: verifiedFromPath,
       view: proj.activeView,
     });
     await proj.loadEvidence(id, scope, relationId);

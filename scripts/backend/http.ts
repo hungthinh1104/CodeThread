@@ -72,9 +72,12 @@ export function makeApi(
         );
       if (!tokenMatch(req.headers.authorization, secret))
         throw new ServiceError(401, 'UNAUTHORIZED', 'Bearer token required');
-      const url = new URL(req.url, 'http://127.0.0.1:' + port);
+      if (!req.url.startsWith('/') || req.url.startsWith('//'))
+        throw new ServiceError(400, 'INVALID_REQUEST', 'Invalid request URL');
+      let url: URL;
       let p: string[];
       try {
+        url = new URL(req.url, 'http://127.0.0.1:' + port);
         p = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       } catch {
         throw new ServiceError(
@@ -251,35 +254,31 @@ export function makeApi(
         maxResponseBytes,
       );
     } catch (e) {
+      const safeError = (code: string, message: string) => {
+        const cleanCode = /^[A-Z][A-Z0-9_]{1,63}$/.test(code)
+          ? code
+          : 'INTERNAL_ERROR';
+        const trimmed = message.trim();
+        const cleanMessage =
+          trimmed.length > 0 ? trimmed.slice(0, 1024) : 'Request failed';
+        try {
+          return parseBackendErrorResponse({
+            error: { code: cleanCode, message: cleanMessage },
+          });
+        } catch {
+          return parseBackendErrorResponse({
+            error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
+          });
+        }
+      };
       if (e instanceof ZodError)
-        send(
-          res,
-          400,
-          parseBackendErrorResponse({
-            error: {
-              code: 'INVALID_REQUEST',
-              message: 'Invalid request payload',
-            },
-          }),
-        );
+        send(res, 400, safeError('INVALID_REQUEST', 'Invalid request payload'));
       else if (e instanceof ServiceError)
-        send(
-          res,
-          e.status,
-          parseBackendErrorResponse({
-            error: { code: e.code, message: e.message },
-          }),
-        );
+        send(res, e.status, safeError(e.code, e.message));
       else if (e instanceof TraceError) {
         if (e.code === 'INVALID_FACTS') {
           console.error('API trace integrity error', e);
-          send(
-            res,
-            500,
-            parseBackendErrorResponse({
-              error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
-            }),
-          );
+          send(res, 500, safeError('INTERNAL_ERROR', 'Request failed'));
         } else {
           const status =
             e.code === 'ENTITY_NOT_FOUND' || e.code === 'SNAPSHOT_NOT_FOUND'
@@ -289,23 +288,11 @@ export function makeApi(
                 : e.code === 'HASH_MISMATCH' || e.code === 'SOURCE_UNAVAILABLE'
                   ? 409
                   : 400;
-          send(
-            res,
-            status,
-            parseBackendErrorResponse({
-              error: { code: e.code, message: e.message },
-            }),
-          );
+          send(res, status, safeError(e.code, e.message));
         }
       } else {
         console.error('API error', e);
-        send(
-          res,
-          500,
-          parseBackendErrorResponse({
-            error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
-          }),
-        );
+        send(res, 500, safeError('INTERNAL_ERROR', 'Request failed'));
       }
     }
   };
@@ -316,7 +303,22 @@ export function makeApi(
       connectionsCheckingInterval: 1_000,
       keepAliveTimeout: 5_000,
     },
-    requestHandler,
+    (req, res) => {
+      void requestHandler(req, res).catch((err: unknown) => {
+        console.error('Unhandled API handler error', err);
+        if (!res.headersSent) {
+          send(
+            res,
+            500,
+            parseBackendErrorResponse({
+              error: { code: 'INTERNAL_ERROR', message: 'Request failed' },
+            }),
+          );
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      });
+    },
   );
   server.maxConnections = MAX_CONNECTIONS;
   server.maxRequestsPerSocket = 100;

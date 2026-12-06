@@ -65,6 +65,10 @@ export function PathsPanel(props: Props) {
   const relationKindsKey = props.relationKinds.join(',');
   useEffect(() => {
     ++pathGen.current;
+    if (target && scope && root && !props.hidden) {
+      void runPathQuery(target, props.relationKinds, depth);
+      return;
+    }
     setLoading(false);
     setResult(null);
     setError(null);
@@ -168,7 +172,6 @@ export function PathsPanel(props: Props) {
                         : props.relationKinds.filter((value) => value !== kind);
                       if (!next.length) return;
                       props.onRelationKindsChange(next);
-                      if (target) void runPathQuery(target, next, depth);
                     }}
                     disabled={
                       props.relationKinds.length === 1 &&

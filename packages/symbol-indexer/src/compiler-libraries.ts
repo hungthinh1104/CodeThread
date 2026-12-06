@@ -20,7 +20,7 @@ export function libraries(
   while (pending.length) {
     const name = pending.pop()!;
     if (contents.has(name)) continue;
-    if (!/^lib\.[a-z0-9.]+\.d\.ts$/.test(name))
+    if (!/^lib(?:\.[a-z0-9.]+)?\.d\.ts$/.test(name))
       throw new Error('Invalid compiler library');
     const path = realpathSync(join(directory, name));
     if (!path.startsWith(directory + sep))

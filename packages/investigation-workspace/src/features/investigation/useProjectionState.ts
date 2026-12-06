@@ -240,7 +240,9 @@ export function useProjectionState({
   function retryGraph() {
     const scope = scopeRef.current;
     if (scope && selected)
-      void loadGraph(selected, scope, relationKinds, direction);
+      void loadGraph(selected, scope, relationKinds, direction, {
+        preserveDeclarationEvidence: true,
+      });
   }
 
   function retryEvidence() {

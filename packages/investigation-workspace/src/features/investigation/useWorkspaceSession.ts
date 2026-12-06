@@ -24,7 +24,11 @@ type RetryTarget =
       metadata: WorkspaceMetadata;
       contexts: ProjectContexts;
     }
-  | { kind: 'contexts'; metadata: WorkspaceMetadata }
+  | {
+      kind: 'contexts';
+      metadata: WorkspaceMetadata;
+      preferredProjectId?: string | null;
+    }
   | null;
 
 type SessionInput = {
@@ -224,7 +228,11 @@ export function useWorkspaceSession(input: SessionInput) {
       await selectProject(initial.id, metadata, result, 'replace');
     } catch (error) {
       if (generation === workspaceGeneration.current) {
-        retryTargetRef.current = { kind: 'contexts', metadata };
+        retryTargetRef.current = {
+          kind: 'contexts',
+          metadata,
+          preferredProjectId,
+        };
         reportWorkspaceError(errorMessage(error), true);
       }
     }
@@ -341,7 +349,11 @@ export function useWorkspaceSession(input: SessionInput) {
       return;
     }
     if (target?.kind === 'contexts') {
-      await loadProjectContexts(target.metadata, workspaceGeneration.current);
+      await loadProjectContexts(
+        target.metadata,
+        workspaceGeneration.current,
+        target.preferredProjectId,
+      );
       return;
     }
     if (workspace && projects && selectedProjectId) {

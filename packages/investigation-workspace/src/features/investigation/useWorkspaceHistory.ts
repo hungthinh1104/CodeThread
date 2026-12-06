@@ -10,6 +10,7 @@ export type NavigationEntry = {
   direction: 'outgoing' | 'incoming' | 'both';
   selectedRelationId: string | null;
   selectedEvidenceId: string | null;
+  evidenceScopedToSnapshot?: boolean;
   view: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
 };
 
@@ -53,12 +54,20 @@ export function useWorkspaceHistory(
   const cursor = useRef(-1);
   const restoreSeq = useRef(0);
   const restoring = useRef(false);
+  const pendingMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [controls, setControls] = useState({
     canBack: false,
     canForward: false,
     step: 0,
     total: 0,
   });
+
+  function clearPendingMoveTimer() {
+    if (pendingMoveTimer.current !== null) {
+      clearTimeout(pendingMoveTimer.current);
+      pendingMoveTimer.current = null;
+    }
+  }
 
   function updateControls() {
     setControls({
@@ -77,6 +86,7 @@ export function useWorkspaceHistory(
   }
 
   function reset(entry: NavigationEntry | null) {
+    clearPendingMoveTimer();
     ++restoreSeq.current;
     restoring.current = false;
     const key = entry ? crypto.randomUUID() : null;
@@ -88,6 +98,7 @@ export function useWorkspaceHistory(
   }
 
   function push(entry: NavigationEntry) {
+    clearPendingMoveTimer();
     ++restoreSeq.current;
     restoring.current = false;
     const current = entries.current[cursor.current];
@@ -138,6 +149,17 @@ export function useWorkspaceHistory(
       browser.segment === target.segment &&
       browser.offset !== target.offset
     ) {
+      const seq = ++restoreSeq.current;
+      restoring.current = true;
+      updateControls();
+      clearPendingMoveTimer();
+      pendingMoveTimer.current = setTimeout(() => {
+        pendingMoveTimer.current = null;
+        if (seq === restoreSeq.current && restoring.current) {
+          restoring.current = false;
+          updateControls();
+        }
+      }, 1500);
       window.history.go(target.offset - browser.offset);
     } else {
       // A failed restore can leave the browser at the target. An evicted slot
@@ -147,13 +169,22 @@ export function useWorkspaceHistory(
   }
 
   const onPopState = useEffectEvent((event: PopStateEvent) => {
+    clearPendingMoveTimer();
     const item = browserEntry(event.state);
-    if (item) restoreEntry(item);
+    if (item) {
+      restoreEntry(item);
+    } else if (restoring.current) {
+      restoring.current = false;
+      updateControls();
+    }
   });
 
   useEffect(() => {
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      clearPendingMoveTimer();
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
 
   return { ...controls, reset, push, move };

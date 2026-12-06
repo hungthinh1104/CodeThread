@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { analyzerBuildHash as currentAnalyzerBuildHash } from '@codethread/symbol-indexer';
 import { loadAiConfig } from '../ai/config.ts';
 
-export const uuid = z.uuid();
+export const uuid = z.uuid().transform((value) => value.toLowerCase());
 export const hash = z.string().regex(/^[0-9a-f]{64}$/);
 export const requestScan = z.strictObject({
   revision: z.string().min(1).max(1024),

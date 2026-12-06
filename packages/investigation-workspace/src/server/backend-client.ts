@@ -15,7 +15,20 @@ const DEFAULT_BACKEND_ORIGIN = 'http://127.0.0.1:8765';
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_AI_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
-const AI_REQUEST_TIMEOUT_MS = 35_000;
+const DEFAULT_AI_REQUEST_TIMEOUT_MS = 35_000;
+
+function aiRequestTimeoutMs(): number {
+  const raw = process.env.CODETHREAD_AI_TIMEOUT_MS?.trim();
+  if (!raw || !/^[0-9]+$/.test(raw)) return DEFAULT_AI_REQUEST_TIMEOUT_MS;
+  const configured = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(configured) || configured < 1_000) {
+    return DEFAULT_AI_REQUEST_TIMEOUT_MS;
+  }
+  return Math.min(
+    65_000,
+    Math.max(DEFAULT_AI_REQUEST_TIMEOUT_MS, configured + 5_000),
+  );
+}
 
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -481,7 +494,7 @@ export async function synthesizeBackendProjectAi(
     'POST',
     {
       body: request,
-      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+      timeoutMs: aiRequestTimeoutMs(),
       maxResponseBytes: MAX_AI_RESPONSE_BYTES,
       ...(signal ? { signal } : {}),
     },

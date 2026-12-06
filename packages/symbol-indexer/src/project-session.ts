@@ -233,6 +233,7 @@ export function createProjectAnalysisSession(
   let pending: PendingRequest | undefined;
   let closed = false;
   let nextRequestId = 1;
+  let requestChain: Promise<void> = Promise.resolve();
 
   function killChild() {
     if (!child) return;
@@ -307,15 +308,31 @@ export function createProjectAnalysisSession(
         );
         return;
       }
-      stdoutChunks.push(chunk);
-      const combined = Buffer.concat(stdoutChunks);
-      const newline = combined.indexOf(0x0a);
-      if (newline !== -1) {
-        const line = combined.subarray(0, newline);
-        const rest = combined.subarray(newline + 1);
-        stdoutChunks = rest.length ? [rest] : [];
-        stdoutBytes = rest.length;
+      let offset = 0;
+      let newline = chunk.indexOf(0x0a, offset);
+      if (newline === -1) {
+        stdoutChunks.push(chunk);
+        return;
+      }
+      while (newline !== -1 && child === proc) {
+        const segment = chunk.subarray(offset, newline);
+        const line =
+          stdoutChunks.length > 0
+            ? Buffer.concat([...stdoutChunks, segment])
+            : segment;
+        stdoutChunks = [];
+        offset = newline + 1;
+        stdoutBytes = chunk.length - offset;
         deliverLine(line);
+        newline = chunk.indexOf(0x0a, offset);
+      }
+      if (child === proc && offset < chunk.length) {
+        const rest = chunk.subarray(offset);
+        stdoutChunks = [rest];
+        stdoutBytes = rest.length;
+      } else if (child === proc) {
+        stdoutChunks = [];
+        stdoutBytes = 0;
       }
     });
     proc.stderr.on('data', (chunk: Buffer) => {
@@ -467,24 +484,41 @@ export function createProjectAnalysisSession(
       const inputPreparationMs = prepReported ? 0 : sessionPrepMs;
       prepReported = true;
       const workerStarted = Date.now();
-      const proc = await ensureWorker(deadlineAt, signal);
-      const requestId = nextRequestId++;
-      const remaining = Math.floor(deadlineAt - performance.now());
-      const payload =
-        JSON.stringify({
-          type: 'analyze',
-          id: requestId,
-          configurationHash,
-          configPath: context.configPath,
-          rootPaths: [...context.rootPaths],
-          referencePaths: [...context.referencePaths],
-        }) + '\n';
-      const { response, bytes: outputBytes } = await sendAndWait(
-        proc,
-        payload,
-        remaining,
-        signal,
-      );
+      const runExclusive = <T>(work: () => Promise<T>): Promise<T> => {
+        const next = requestChain.then(work, work);
+        requestChain = next.then(
+          () => {},
+          () => {},
+        );
+        return next;
+      };
+      const {
+        response,
+        bytes: outputBytes,
+        requestId,
+      } = await runExclusive(async () => {
+        if (closed)
+          throw new AnalysisError(
+            'ANALYSIS_FAILED',
+            'Project analysis session is closed',
+          );
+        if (signal?.aborted)
+          throw new AnalysisError('CANCELLED', 'Analysis cancelled');
+        const proc = await ensureWorker(deadlineAt, signal);
+        const id = nextRequestId++;
+        const remaining = Math.floor(deadlineAt - performance.now());
+        const payload =
+          JSON.stringify({
+            type: 'analyze',
+            id,
+            configurationHash,
+            configPath: context.configPath,
+            rootPaths: [...context.rootPaths],
+            referencePaths: [...context.referencePaths],
+          }) + '\n';
+        const waited = await sendAndWait(proc, payload, remaining, signal);
+        return { ...waited, requestId: id };
+      });
       if (response.type !== 'result' || response.id !== requestId) {
         killChild();
         throw new AnalysisError(

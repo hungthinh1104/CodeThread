@@ -28,6 +28,14 @@ const RULES: readonly RedactionRule[] = [
     replace: '[REDACTED_JWT]',
   },
   {
+    pattern: /\b(Bearer\s+)[0-9A-Za-z._~+/=-]{16,}/gi,
+    replace: (_match, prefix: string) => `${prefix}[REDACTED_TOKEN]`,
+  },
+  {
+    pattern: /([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@"'`<>]+:[^\s/@"'`<>]+@/gi,
+    replace: (_match, scheme: string) => `${scheme}[REDACTED_CREDENTIALS]@`,
+  },
+  {
     pattern:
       /(\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth(?:orization)?)\b["']?\s*[:=]\s*)(["'`])[^"'`\r\n]{4,}\2/gi,
     replace: (_match, prefix: string, quote: string) =>

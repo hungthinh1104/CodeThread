@@ -39,6 +39,7 @@ export async function startBackend(config: RuntimeConfig) {
       activeServer = server,
       activeLease = lease;
     let shutdownPromise: Promise<void> | undefined;
+    const workerFailed = new AbortController();
 
     function shutdown(): Promise<void> {
       if (shutdownPromise) return shutdownPromise;
@@ -52,6 +53,8 @@ export async function startBackend(config: RuntimeConfig) {
         try {
           try {
             await activeLease.cancelPending(db);
+          } catch (error) {
+            console.error('Failed to cancel pending worker queries', error);
           } finally {
             await activeLease.close();
           }
@@ -80,7 +83,27 @@ export async function startBackend(config: RuntimeConfig) {
       return shutdownPromise;
     }
 
-    return { service, server: activeServer, lease: activeLease, shutdown };
+    void worker.then(
+      () => {
+        if (!shutdownPromise) {
+          workerFailed.abort();
+          void shutdown().catch(() => {});
+        }
+      },
+      (error: unknown) => {
+        console.error('Scan worker exited unexpectedly', error);
+        workerFailed.abort();
+        if (!shutdownPromise) void shutdown().catch(() => {});
+      },
+    );
+
+    return {
+      service,
+      server: activeServer,
+      lease: activeLease,
+      workerSignal: workerFailed.signal,
+      shutdown,
+    };
   } catch (error) {
     if (server?.listening) {
       server.closeAllConnections();
@@ -115,4 +138,10 @@ export function installRuntimeSignals(runtime: BackendRuntime): void {
   };
   runtime.lease.signal.addEventListener('abort', lost, { once: true });
   if (runtime.lease.signal.aborted) lost();
+  const workerStopped = () => {
+    console.error('Scan worker stopped unexpectedly');
+    stop(1);
+  };
+  runtime.workerSignal.addEventListener('abort', workerStopped, { once: true });
+  if (runtime.workerSignal.aborted) workerStopped();
 }
