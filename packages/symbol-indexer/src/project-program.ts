@@ -191,14 +191,27 @@ export interface SessionProgramCache {
 export function createSessionProgramCache(
   init: SessionInitInput,
 ): SessionProgramCache {
-  const sources = init.files.map(decode);
+  const sources = init.files.map((file) => {
+    const decoded = decode(file);
+    return { path: decoded.path, text: decoded.text };
+  });
   const metadata = init.metadata.map(decode);
   const workspaces = prepareProjectEnvironment({
     files: [],
     metadata,
     workspacePackages: init.workspacePackages,
   }).workspacePackages;
-  const allInputs = [...sources, ...metadata];
+  const metadataText = metadata.map((file) => ({
+    path: file.path,
+    text: file.text,
+  }));
+  const allInputs = [...sources, ...metadataText];
+  const fileHeaders: readonly PreparedFile[] = init.files.map((file) => ({
+    path: file.path,
+    sha256: file.sha256,
+    byteLength: file.byteLength,
+    base64: '',
+  }));
   const baseFs = createProjectFilesystem(allInputs, workspaces);
   const buildHash = analyzerBuildHash();
   const snapshots = new Map<string, ts.IScriptSnapshot>();
@@ -207,7 +220,10 @@ export function createSessionProgramCache(
   }
   const libCache = new Map<
     string,
-    { files: Map<string, string>; snapshots: Map<string, ts.IScriptSnapshot> }
+    {
+      filesystem: ReturnType<typeof createProjectFilesystem>;
+      snapshots: Map<string, ts.IScriptSnapshot>;
+    }
   >();
   const configCache = new Map<string, ReturnType<typeof parseProjectConfig>>();
   const registry = ts.createDocumentRegistry(true, PROJECT_SOURCE_ROOT);
@@ -222,7 +238,12 @@ export function createSessionProgramCache(
       for (const [path, text] of loaded.files) {
         libSnapshots.set(path, ts.ScriptSnapshot.fromString(text));
       }
-      cached = { files: loaded.files, snapshots: libSnapshots };
+      const filesystem = createProjectFilesystem(
+        allInputs,
+        workspaces,
+        loaded.files,
+      );
+      cached = { filesystem, snapshots: libSnapshots };
       libCache.set(key, cached);
     }
     return cached;
@@ -239,7 +260,7 @@ export function createSessionProgramCache(
 
   return {
     buildHash,
-    files: init.files,
+    files: fileHeaders,
     buildContextProgram(request: SessionAnalyzeRequest) {
       const configured = request.configPath
         ? getConfig(request.configPath)
@@ -255,11 +276,7 @@ export function createSessionProgramCache(
       );
       const requestedLibs = options.lib ?? [ts.getDefaultLibFileName(options)];
       const pinned = getLibraries(requestedLibs);
-      const filesystem = createProjectFilesystem(
-        allInputs,
-        workspaces,
-        pinned.files,
-      );
+      const filesystem = pinned.filesystem;
       const defaultLibrary = () =>
         PROJECT_LIBRARY_ROOT + '/' + ts.getDefaultLibFileName(options);
       const parsedRefCache = new Map<

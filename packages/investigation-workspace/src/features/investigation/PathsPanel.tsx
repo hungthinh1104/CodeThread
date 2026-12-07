@@ -304,13 +304,30 @@ export function PathsPanel(props: Props) {
                   <span>{m.trace.evidenceBasisStatic}</span>
                   <span>
                     {format(m.trace.coverage, {
-                      coverage: result.meta.coverage,
+                      coverage:
+                        result.meta.coverage === 'complete'
+                          ? m.trace.coverageComplete
+                          : result.meta.coverage === 'partial'
+                            ? m.trace.coveragePartial
+                            : result.meta.coverage,
                     })}
                   </span>
                   <span>
                     {result.meta.truncated
                       ? format(m.trace.truncated, {
-                          reasons: result.meta.truncationReasons.join(', '),
+                          reasons: result.meta.truncationReasons
+                            .map((reason: string) =>
+                              reason === 'result_limit'
+                                ? m.trace.reasonResultLimit
+                                : reason === 'depth_limit'
+                                  ? m.trace.reasonDepthLimit
+                                  : reason === 'node_limit'
+                                    ? m.trace.reasonNodeLimit
+                                    : reason === 'edge_limit'
+                                      ? m.trace.reasonEdgeLimit
+                                      : reason.replace(/_/g, ' '),
+                            )
+                            .join(', '),
                         })
                       : m.trace.notTruncated}
                   </span>

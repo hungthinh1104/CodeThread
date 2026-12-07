@@ -278,7 +278,11 @@ export function ExplorerRegion({
                   >
                     <code>{file.path}</code>
                     <span className={`status-text status-${file.status}`}>
-                      {file.status.replace('_', ' ')}
+                      {file.status === 'analyzed'
+                        ? m.explorer.statusAnalyzed
+                        : file.status === 'not_analyzed'
+                          ? m.explorer.statusNotAnalyzed
+                          : file.status.replace('_', ' ')}
                     </span>
                     {file.analysisReason ? (
                       <span>{file.analysisReason}</span>

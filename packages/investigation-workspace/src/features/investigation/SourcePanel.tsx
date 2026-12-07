@@ -42,6 +42,7 @@ export function SourcePanel(props: Props) {
   const { m, format } = useI18n();
   const { root, evidence, scope } = props;
   const [sourceMode, setSourceMode] = useState<'excerpt' | 'full'>('excerpt');
+  const [codeExpanded, setCodeExpanded] = useState(false);
   const [fullFile, setFullFile] = useState<BackendFileContentResponse | null>(
     null,
   );
@@ -62,6 +63,7 @@ export function SourcePanel(props: Props) {
 
   useEffect(() => {
     setSourceMode('excerpt');
+    setCodeExpanded(false);
     setFullFile(null);
     setFullFileError(null);
     setFullFileRetryable(true);
@@ -194,7 +196,9 @@ export function SourcePanel(props: Props) {
         </div>
       ) : null}
       {root && declaration?.status === 'available' ? (
-        <div className="source-excerpt code-frame">
+        <div
+          className={`source-excerpt code-frame${codeExpanded ? ' is-expanded' : ''}`}
+        >
           <div className="code-frame-header">
             <div className="code-frame-title">
               <h3>
@@ -230,6 +234,19 @@ export function SourcePanel(props: Props) {
                   {m.source.fullFile}
                 </button>
               </div>
+              {sourceMode === 'full' ||
+              declaration.evidence.range.end.line -
+                declaration.evidence.range.start.line >=
+                24 ? (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  aria-pressed={codeExpanded}
+                  onClick={() => setCodeExpanded((value) => !value)}
+                >
+                  {codeExpanded ? m.source.fitCode : m.source.expandCode}
+                </button>
+              ) : null}
               <button
                 id="inspect-declaration-evidence"
                 className="btn-subtle"

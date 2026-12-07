@@ -7,7 +7,7 @@ import {
   formatMessage,
   LOCALE_STORAGE_KEY,
   MESSAGE_CATALOGS,
-} from '../packages/investigation-workspace/src/features/shared/i18n/index.tsx';
+} from '../packages/investigation-workspace/src/features/shared/i18n/format.ts';
 import { vi } from '../packages/investigation-workspace/src/features/shared/i18n/vi.ts';
 import { startWorkspaceApp } from './browser/workspace-app.ts';
 

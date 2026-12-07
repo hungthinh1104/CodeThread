@@ -7,15 +7,16 @@ import type { HealthStatus, ScanRecord } from '../shared/admin-api.ts';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { ScanStateBadge } from '../shared/StatusChrome.tsx';
 
-function formatTimestamp(iso: string): string {
+function formatTimestamp(iso: string, locale: 'en' | 'vi'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : undefined, {
     month: 'short',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    ...(locale === 'vi' ? { hour12: false } : {}),
   }).format(date);
 }
 
@@ -34,7 +35,7 @@ type Props = {
 };
 
 export function RepositoryScansPanel(props: Props) {
-  const { m, format } = useI18n();
+  const { locale, m, format } = useI18n();
   const { selectedRepo } = props;
   const [revisionInput, setRevisionInput] = useState('HEAD');
   return (
@@ -190,7 +191,7 @@ export function RepositoryScansPanel(props: Props) {
                               Gen {scan.generation} · attempt {scan.attempt}
                             </code>
                             <span className="muted small">
-                              {formatTimestamp(scan.created_at)}
+                              {formatTimestamp(scan.created_at, locale)}
                             </span>
                           </div>
                           <span className="relation-flow">

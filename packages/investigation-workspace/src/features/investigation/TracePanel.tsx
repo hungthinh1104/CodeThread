@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { TraceGraph } from './TraceGraph.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
+
+const UNKNOWNS_PREVIEW_LIMIT = 25;
 
 type Props = {
   hidden: boolean;
@@ -26,6 +28,32 @@ type Props = {
 export function TracePanel(props: Props) {
   const { m, format } = useI18n();
   const { root, graphProjection } = props;
+  const [showAllUnknowns, setShowAllUnknowns] = useState(false);
+
+  useEffect(() => {
+    setShowAllUnknowns(false);
+  }, [root?.id]);
+
+  const formatCoverage = (value: string) =>
+    value === 'complete'
+      ? m.trace.coverageComplete
+      : value === 'partial'
+        ? m.trace.coveragePartial
+        : value;
+  const formatReason = (reason: string) => {
+    switch (reason) {
+      case 'result_limit':
+        return m.trace.reasonResultLimit;
+      case 'depth_limit':
+        return m.trace.reasonDepthLimit;
+      case 'node_limit':
+        return m.trace.reasonNodeLimit;
+      case 'edge_limit':
+        return m.trace.reasonEdgeLimit;
+      default:
+        return reason.replace(/_/g, ' ');
+    }
+  };
   const graph = graphProjection?.graph;
   const { symbolById, evidenceById } = useMemo(
     () => ({
@@ -108,13 +136,15 @@ export function TracePanel(props: Props) {
           <div className="coverage-status" role="status">
             <span>{m.trace.evidenceBasisStatic}</span>
             <span>
-              {format(m.trace.coverage, { coverage: graph.meta.coverage })}
+              {format(m.trace.coverage, {
+                coverage: formatCoverage(graph.meta.coverage),
+              })}
             </span>
             <span>
               {graph.meta.truncated
                 ? format(m.trace.truncated, {
                     reasons: graph.meta.truncationReasons
-                      .map((reason) => reason.replace(/_/g, ' '))
+                      .map(formatReason)
                       .join(', '),
                   })
                 : m.trace.notTruncated}
@@ -235,7 +265,10 @@ export function TracePanel(props: Props) {
         <section aria-labelledby="unknown-heading">
           <h3 id="unknown-heading">{m.trace.unknownHeading}</h3>
           <ol className="relationship-list">
-            {graphProjection.unknowns.items.map((item) => (
+            {(showAllUnknowns
+              ? graphProjection.unknowns.items
+              : graphProjection.unknowns.items.slice(0, UNKNOWNS_PREVIEW_LIMIT)
+            ).map((item) => (
               <li
                 key={item.evidenceId}
                 className="relation-row relation-observation"
@@ -273,6 +306,22 @@ export function TracePanel(props: Props) {
               </li>
             ))}
           </ol>
+          {graphProjection.unknowns.items.length > UNKNOWNS_PREVIEW_LIMIT ? (
+            <button
+              type="button"
+              className="btn-subtle unknowns-toggle-btn"
+              aria-expanded={showAllUnknowns}
+              onClick={() => setShowAllUnknowns((value) => !value)}
+            >
+              {showAllUnknowns
+                ? format(m.trace.showFewerUnknowns, {
+                    count: UNKNOWNS_PREVIEW_LIMIT,
+                  })
+                : format(m.trace.showAllUnknowns, {
+                    count: graphProjection.unknowns.items.length,
+                  })}
+            </button>
+          ) : null}
           {graphProjection.unknowns.total >
           graphProjection.unknowns.items.length ? (
             <p className="notice warning">

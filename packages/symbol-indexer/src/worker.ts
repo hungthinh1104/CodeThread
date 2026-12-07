@@ -34,7 +34,7 @@ function analyzeCompiled(
     repositoryId: string;
     sourceFingerprint: string;
     configurationHash: string;
-    files: WorkerInput['files'];
+    files: readonly WorkerInput['files'][number][];
     isProject: boolean;
   },
 ): WorkerOutput {
@@ -190,7 +190,12 @@ function runSessionLoop(): void {
   const maxRequestBytes = analysisResourceLimits('repository').maxRequestBytes;
   let buffer = '',
     lineBytes = 0;
-  let initState: SessionInitInput | undefined;
+  let initMeta:
+    | Pick<
+        SessionInitInput,
+        'resourceProfile' | 'repositoryId' | 'sourceFingerprint'
+      >
+    | undefined;
   let cache: SessionProgramCache | undefined;
 
   const writeResponse = (response: SessionWorkerResponse) => {
@@ -232,7 +237,11 @@ function runSessionLoop(): void {
         }
         cache?.dispose();
         cache = createSessionProgramCache(message);
-        initState = message;
+        initMeta = {
+          resourceProfile: message.resourceProfile,
+          repositoryId: message.repositoryId,
+          sourceFingerprint: message.sourceFingerprint,
+        };
         if (cache.buildHash !== message.analyzerBuildHash) {
           writeResponse({
             type: 'init',
@@ -252,7 +261,7 @@ function runSessionLoop(): void {
     }
     if (message.type === 'analyze') {
       const req: SessionAnalyzeRequest = message;
-      if (!cache || !initState) {
+      if (!cache || !initMeta) {
         writeResponse({
           type: 'result',
           id: req.id,
@@ -269,11 +278,11 @@ function runSessionLoop(): void {
         const compiled = cache.buildContextProgram(req);
         const compilerMs = now() - compilerStarted;
         const result = analyzeCompiled(compiled, compilerMs, {
-          resourceProfile: initState.resourceProfile,
-          repositoryId: initState.repositoryId,
-          sourceFingerprint: initState.sourceFingerprint,
+          resourceProfile: initMeta.resourceProfile,
+          repositoryId: initMeta.repositoryId,
+          sourceFingerprint: initMeta.sourceFingerprint,
           configurationHash: req.configurationHash,
-          files: initState.files,
+          files: cache.files,
           isProject: true,
         });
         const peakRssBytes = process.resourceUsage().maxRSS * 1024;

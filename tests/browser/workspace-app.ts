@@ -105,7 +105,13 @@ function backendServer(
 ) {
   const repositoryId = snapshot.facts.identity.repositoryId;
   const projectId = 'workspace-test-project';
-  const investigation = createInvestigation(snapshot.facts, snapshot.source);
+  const investigation = createInvestigation(
+    snapshot.facts,
+    snapshot.source,
+    snapshot.resourceProfile
+      ? { resourceProfile: snapshot.resourceProfile }
+      : {},
+  );
   const gate = deferred();
   const now = new Date().toISOString();
   const commitId = 'a'.repeat(40);

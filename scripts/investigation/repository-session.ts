@@ -12,8 +12,10 @@ import type {
   RepositoryProject,
 } from '@codethread/symbol-indexer';
 import { acquireGitRepository } from '../git-source/repository-intake.ts';
-import type { AcquiredGitRepository } from '../git-source/repository-intake.ts';
-import type { GitSourceRequest } from '../git-source/types.ts';
+import type {
+  AcquiredGitRepository,
+  GitRepositoryRequest,
+} from '../git-source/repository-intake.ts';
 import { repositoryWorkspaces } from './repository-workspaces.ts';
 import { createSessionBudget } from './session-budget.ts';
 
@@ -26,7 +28,7 @@ export interface RepositoryProjectState {
 
 /** Sequential project execution owns one overall deadline and bounded retained results. */
 export async function analyzeGitRepository(
-  request: Omit<GitSourceRequest, 'selectedPaths'>,
+  request: GitRepositoryRequest,
   pinnedAcquisition?: AcquiredGitRepository,
 ) {
   const limits = analysisResourceLimits('repository'),

@@ -70,8 +70,8 @@ export interface ProjectWorkerContext {
 export const PROJECT_LIMITS = Object.freeze({
   maxProjects: 32,
   maxMemberships: 4000,
-  maxMetadataFiles: 256,
-  maxMetadataBytes: 4 * 1024 * 1024,
+  maxMetadataFiles: 512,
+  maxMetadataBytes: 8 * 1024 * 1024,
   maxContextSourceBytes: 128 * 1024 * 1024,
   maxSessionResultBytes: 128 * 1024 * 1024,
 });

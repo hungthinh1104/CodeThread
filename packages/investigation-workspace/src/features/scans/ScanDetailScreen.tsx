@@ -22,29 +22,27 @@ import { ScanArtifactsPanel } from './ScanArtifactsPanel.tsx';
 const BASE_POLL_DELAY_MS = 1500;
 const MAX_POLL_DELAY_MS = 10_000;
 const MAX_CONSECUTIVE_POLL_FAILURES = 8;
-
 type FetchScanOutcome =
   { kind: 'ok'; scan: ScanRecord } | { kind: 'error' } | { kind: 'stale' };
-
-function formatDateTime(iso: string): string {
+function formatDateTime(iso: string, locale: 'en' | 'vi'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : undefined, {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    ...(locale === 'vi' ? { hour12: false } : {}),
   }).format(date);
 }
-
 function isScanActive(record: ScanRecord | null): boolean {
   return record?.state === 'queued' || record?.state === 'running';
 }
 
 export function ScanDetailScreen({ scanId }: { scanId: string }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const { theme, setTheme } = useStandaloneTheme();
   const [scan, setScan] = useState<ScanRecord | null>(null);
   const [repoLabel, setRepoLabel] = useState<string | null>(null);
@@ -452,11 +450,11 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                   </div>
                   <div>
                     <dt>Created</dt>
-                    <dd>{formatDateTime(scan.created_at)}</dd>
+                    <dd>{formatDateTime(scan.created_at, locale)}</dd>
                   </div>
                   <div>
                     <dt>Updated</dt>
-                    <dd>{formatDateTime(scan.updated_at)}</dd>
+                    <dd>{formatDateTime(scan.updated_at, locale)}</dd>
                   </div>
                 </dl>
               </>

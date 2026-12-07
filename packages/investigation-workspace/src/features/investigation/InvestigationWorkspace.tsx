@@ -8,18 +8,19 @@ import { MainRegion } from './MainRegion.tsx';
 import { useWorkbenchLayout } from './useWorkbenchLayout.ts';
 import { useWorkspaceController } from './useWorkspaceController.ts';
 
-function formatExpiry(expiresAt: string): string {
+function formatExpiry(expiresAt: string, locale: 'en' | 'vi'): string {
   const date = new Date(expiresAt);
   if (Number.isNaN(date.getTime())) return expiresAt;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : undefined, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    ...(locale === 'vi' ? { hour12: false } : {}),
   }).format(date);
 }
 
 export function InvestigationWorkspace() {
-  const { m, format } = useI18n();
+  const { locale, m, format } = useI18n();
   const {
     history,
     inspector,
@@ -180,7 +181,7 @@ export function InvestigationWorkspace() {
               {sessionExpired
                 ? m.status.sessionExpired
                 : format(m.status.expiresAt, {
-                    time: formatExpiry(workspace.expiresAt),
+                    time: formatExpiry(workspace.expiresAt, locale),
                   })}
             </span>
           ) : null

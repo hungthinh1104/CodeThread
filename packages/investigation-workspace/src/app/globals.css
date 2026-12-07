@@ -1240,6 +1240,21 @@ pre {
   border: 0;
   border-radius: 0;
   background: var(--ct-surface);
+  max-height: clamp(240px, 46vh, 460px);
+  overflow: auto;
+}
+
+.code-frame.is-expanded .evidence-text {
+  max-height: none;
+}
+
+.evidence-code-col .evidence-text {
+  max-height: clamp(220px, 50vh, 520px);
+  overflow: auto;
+}
+
+.unknowns-toggle-btn {
+  margin-top: 8px;
 }
 
 .code-frame-footer {
