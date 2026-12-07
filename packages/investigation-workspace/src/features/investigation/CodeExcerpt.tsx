@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 
 type Props = {
   text: string;
@@ -8,7 +8,7 @@ type Props = {
   highlightEndLine?: number;
 };
 
-export function CodeExcerpt({
+export const CodeExcerpt = memo(function CodeExcerpt({
   text,
   startLine,
   focusable = false,
@@ -16,7 +16,10 @@ export function CodeExcerpt({
   highlightEndLine,
 }: Props) {
   const containerRef = useRef<HTMLPreElement | null>(null);
-  const lines = text.length ? text.split(/\r\n|\r|\n|\u2028|\u2029/) : [''];
+  const lines = useMemo(
+    () => (text.length ? text.split(/\r\n|\r|\n|\u2028|\u2029/) : ['']),
+    [text],
+  );
   const maxLineNumber = startLine + lines.length - 1;
   const gutterWidth = Math.min(6, Math.max(2, String(maxLineNumber).length));
 
@@ -62,4 +65,4 @@ export function CodeExcerpt({
       })}
     </pre>
   );
-}
+});

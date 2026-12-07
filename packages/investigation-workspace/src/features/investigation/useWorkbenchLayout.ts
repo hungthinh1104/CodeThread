@@ -185,6 +185,20 @@ export function useWorkbenchLayout() {
             : inspectorHeight;
       activeResizeCleanup.current?.();
       document.body.classList.add('is-resizing');
+      const rootStyle = document.documentElement.style;
+      const cssVar =
+        target === 'explorer'
+          ? '--ct-explorer-col'
+          : target === 'inspector-x'
+            ? '--ct-inspector-col'
+            : '--ct-inspector-row';
+      let latest = initial;
+      let frameId: number | null = null;
+
+      const applyCssFrame = () => {
+        frameId = null;
+        rootStyle.setProperty(cssVar, `${latest}px`);
+      };
 
       const onMove = (moveEvent: globalThis.PointerEvent) => {
         if (target === 'explorer') {
@@ -192,26 +206,20 @@ export function useWorkbenchLayout() {
             MIN_EXPLORER_WIDTH,
             Math.min(MAX_EXPLORER_WIDTH, Math.floor(window.innerWidth * 0.26)),
           );
-          setExplorerCollapsed(false);
-          setExplorerWidth(
-            clamp(
-              initial + (moveEvent.clientX - startX),
-              MIN_EXPLORER_WIDTH,
-              maxW,
-            ),
+          latest = clamp(
+            initial + (moveEvent.clientX - startX),
+            MIN_EXPLORER_WIDTH,
+            maxW,
           );
         } else if (target === 'inspector-x') {
           const maxW = Math.max(
             MIN_INSPECTOR_WIDTH,
             Math.min(MAX_INSPECTOR_WIDTH, Math.floor(window.innerWidth * 0.3)),
           );
-          setInspectorCollapsed(false);
-          setInspectorWidth(
-            clamp(
-              initial - (moveEvent.clientX - startX),
-              MIN_INSPECTOR_WIDTH,
-              maxW,
-            ),
+          latest = clamp(
+            initial - (moveEvent.clientX - startX),
+            MIN_INSPECTOR_WIDTH,
+            maxW,
           );
         } else {
           const maxH = Math.max(
@@ -221,24 +229,39 @@ export function useWorkbenchLayout() {
               Math.floor(window.innerHeight * 0.45),
             ),
           );
-          setInspectorCollapsed(false);
-          setInspectorHeight(
-            clamp(
-              initial - (moveEvent.clientY - startY),
-              MIN_INSPECTOR_HEIGHT,
-              maxH,
-            ),
+          latest = clamp(
+            initial - (moveEvent.clientY - startY),
+            MIN_INSPECTOR_HEIGHT,
+            maxH,
           );
+        }
+        if (frameId === null) {
+          frameId = window.requestAnimationFrame(applyCssFrame);
         }
       };
 
       const onEnd = () => {
+        if (frameId !== null) {
+          window.cancelAnimationFrame(frameId);
+          frameId = null;
+        }
+        rootStyle.setProperty(cssVar, `${latest}px`);
         document.body.classList.remove('is-resizing');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onEnd);
         window.removeEventListener('pointercancel', onEnd);
         if (activeResizeCleanup.current === onEnd) {
           activeResizeCleanup.current = null;
+        }
+        if (target === 'explorer') {
+          setExplorerCollapsed(false);
+          setExplorerWidth(latest);
+        } else if (target === 'inspector-x') {
+          setInspectorCollapsed(false);
+          setInspectorWidth(latest);
+        } else {
+          setInspectorCollapsed(false);
+          setInspectorHeight(latest);
         }
       };
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readViewer } from './api.ts';
 import {
   errorMessage,
@@ -133,11 +133,18 @@ export function PathsPanel(props: Props) {
     }
   }
 
-  const symbolById = new Map(
-    (result?.symbols ?? []).map((symbol) => [symbol.id, symbol]),
-  );
-  const relationById = new Map(
-    (result?.relations ?? []).map((relation) => [relation.id, relation]),
+  const { symbolById, relationById } = useMemo(
+    () => ({
+      symbolById: new Map(
+        (result?.symbols ?? []).map((symbol) => [symbol.id, symbol] as const),
+      ),
+      relationById: new Map(
+        (result?.relations ?? []).map(
+          (relation) => [relation.id, relation] as const,
+        ),
+      ),
+    }),
+    [result],
   );
 
   return (

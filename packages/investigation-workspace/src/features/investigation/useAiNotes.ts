@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiFailure, readAiStatus, readViewer } from './api.ts';
-import { errorMessage, unwrapScoped, type ApiResponse } from './scoped-api.ts';
+import {
+  errorMessage,
+  readSymbolPaths,
+  unwrapScoped,
+  type ApiResponse,
+} from './scoped-api.ts';
 import type {
   AiStatusResponse,
   AiSynthesisResponse,
@@ -86,6 +91,7 @@ export function useAiNotes(input: Input) {
       task?: AiTaskKind;
       target?: CodeSymbol | null;
       depth?: number;
+      hasProjection?: boolean;
     }) => {
       if (!aiStatus.enabled || !scope || !root) return;
       const activeTask = overrides?.task ?? task;
@@ -109,6 +115,30 @@ export function useAiNotes(input: Input) {
       setLoading(true);
       setError(null);
       setNotes(null);
+
+      // Hydrate multi-hop path metadata in parallel when drafting explain_path directly from Notes.
+      if (
+        activeTask === 'explain_path' &&
+        activeTarget &&
+        !overrides?.hasProjection &&
+        !pathContext
+      ) {
+        void readSymbolPaths(
+          root.id,
+          activeTarget.id,
+          scope,
+          relationKinds,
+          activeDepth,
+        )
+          .then((projection) => {
+            if (gen === requestGen.current && !controller.signal.aborted) {
+              setPathContext(projection);
+            }
+          })
+          .catch(() => {
+            // Non-fatal: AI synthesis still succeeds and falls back to generic labels.
+          });
+      }
 
       const requestBody =
         activeTask === 'explain_path'
@@ -199,6 +229,7 @@ export function useAiNotes(input: Input) {
       task,
       pathTarget,
       pathDepth,
+      pathContext,
       relationKinds,
       direction,
       abortInFlight,
@@ -260,7 +291,12 @@ export function useAiNotes(input: Input) {
       setPathTarget(target);
       setPathDepth(depth);
       setPathContext(projection);
-      void draftNotes({ task: 'explain_path', target, depth });
+      void draftNotes({
+        task: 'explain_path',
+        target,
+        depth,
+        hasProjection: projection !== null,
+      });
     },
     [draftNotes],
   );

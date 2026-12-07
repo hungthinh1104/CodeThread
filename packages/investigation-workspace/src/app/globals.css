@@ -1013,8 +1013,9 @@ pre {
 
 /* Main Workspace Header & View Tabs */
 .main-heading {
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
 .main-heading-meta {
@@ -1032,6 +1033,13 @@ pre {
 
 .selected-symbol strong {
   white-space: nowrap;
+}
+
+.selected-symbol code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .symbol-kind-tag {
@@ -1972,6 +1980,10 @@ pre {
   font-family: var(--ct-code);
   font-size: 0.73rem;
   color: var(--ct-accent);
+}
+
+.source-link-chip-ref {
+  color: var(--ct-references);
 }
 
 .source-connections-unknowns {

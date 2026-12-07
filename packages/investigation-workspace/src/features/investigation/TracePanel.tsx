@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { TraceGraph } from './TraceGraph.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
@@ -24,11 +25,16 @@ type Props = {
 export function TracePanel(props: Props) {
   const { root, graphProjection } = props;
   const graph = graphProjection?.graph;
-  const symbolById = new Map(
-    (graph?.symbols ?? []).map((symbol) => [symbol.id, symbol]),
-  );
-  const evidenceById = new Map(
-    (graph?.evidenceRefs ?? []).map((ref) => [ref.id, ref]),
+  const { symbolById, evidenceById } = useMemo(
+    () => ({
+      symbolById: new Map(
+        (graph?.symbols ?? []).map((symbol) => [symbol.id, symbol] as const),
+      ),
+      evidenceById: new Map(
+        (graph?.evidenceRefs ?? []).map((ref) => [ref.id, ref] as const),
+      ),
+    }),
+    [graph],
   );
 
   return (
@@ -108,7 +114,7 @@ export function TracePanel(props: Props) {
             <span>Coverage: {graph.meta.coverage}</span>
             <span>
               {graph.meta.truncated
-                ? `Truncated: ${graph.meta.truncationReasons.join(', ')}`
+                ? `Truncated: ${graph.meta.truncationReasons.map((reason) => reason.replace(/_/g, ' ')).join(', ')}`
                 : 'Query not truncated'}
             </span>
           </div>

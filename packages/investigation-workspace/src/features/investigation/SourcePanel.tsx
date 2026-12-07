@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BackendFileContentResponse } from '@codethread/contracts';
 import { ApiFailure, readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
@@ -119,34 +119,50 @@ export function SourcePanel(props: Props) {
   }
 
   const graph = props.graph;
-  const symbolsById = new Map(
-    (graph?.graph.symbols ?? []).map((sym) => [sym.id, sym] as const),
-  );
-  const callersMap = new Map<string, CodeSymbol>();
-  const calleesMap = new Map<string, CodeSymbol>();
-  let nonExactCount = graph?.unknowns.items.length ?? 0;
-  if (root && graph) {
-    for (const rel of graph.graph.relations) {
-      if (rel.resolution.status !== 'exact') {
-        nonExactCount++;
-        continue;
-      }
-      if (
-        rel.resolution.targetId === root.id &&
-        rel.sourceSymbolId !== root.id
-      ) {
-        const src = symbolsById.get(rel.sourceSymbolId);
-        if (src) callersMap.set(src.id, src);
-      } else if (rel.sourceSymbolId === root.id) {
-        const dst = symbolsById.get(rel.resolution.targetId);
-        if (dst) calleesMap.set(dst.id, dst);
+  const connections = useMemo(() => {
+    const callersMap = new Map<string, CodeSymbol>();
+    const callsMap = new Map<string, CodeSymbol>();
+    const refsMap = new Map<string, CodeSymbol>();
+    let nonExactCount = graph?.unknowns.items.length ?? 0;
+    if (root && graph) {
+      const symbolsById = new Map(
+        graph.graph.symbols.map((sym) => [sym.id, sym] as const),
+      );
+      for (const rel of graph.graph.relations) {
+        if (rel.resolution.status !== 'exact') {
+          nonExactCount++;
+          continue;
+        }
+        if (
+          rel.resolution.targetId === root.id &&
+          rel.sourceSymbolId !== root.id
+        ) {
+          const src = symbolsById.get(rel.sourceSymbolId);
+          if (src) callersMap.set(src.id, src);
+        } else if (rel.sourceSymbolId === root.id) {
+          const dst = symbolsById.get(rel.resolution.targetId);
+          if (dst) {
+            if (rel.kind === 'references') refsMap.set(dst.id, dst);
+            else callsMap.set(dst.id, dst);
+          }
+        }
       }
     }
-  }
-  const callers = [...callersMap.values()];
-  const callees = [...calleesMap.values()];
-  const hasQuickConnections =
-    callers.length > 0 || callees.length > 0 || nonExactCount > 0;
+    const callers = [...callersMap.values()];
+    const calls = [...callsMap.values()];
+    const references = [...refsMap.values()];
+    return {
+      callers,
+      calls,
+      references,
+      nonExactCount,
+      hasAny:
+        callers.length > 0 ||
+        calls.length > 0 ||
+        references.length > 0 ||
+        nonExactCount > 0,
+    };
+  }, [root, graph]);
 
   return (
     <section
@@ -298,13 +314,13 @@ export function SourcePanel(props: Props) {
               Open in Trace
             </button>
           </div>
-          {hasQuickConnections ? (
+          {connections.hasAny ? (
             <div className="source-connections-groups">
-              {callers.length > 0 ? (
+              {connections.callers.length > 0 ? (
                 <div className="source-connections-row">
                   <span className="source-connections-label">Called by</span>
                   <div className="source-connections-chips">
-                    {callers.slice(0, 6).map((sym) => (
+                    {connections.callers.slice(0, 6).map((sym) => (
                       <button
                         key={sym.id}
                         type="button"
@@ -317,11 +333,11 @@ export function SourcePanel(props: Props) {
                   </div>
                 </div>
               ) : null}
-              {callees.length > 0 ? (
+              {connections.calls.length > 0 ? (
                 <div className="source-connections-row">
                   <span className="source-connections-label">Calls</span>
                   <div className="source-connections-chips">
-                    {callees.slice(0, 8).map((sym) => (
+                    {connections.calls.slice(0, 8).map((sym) => (
                       <button
                         key={sym.id}
                         type="button"
@@ -334,10 +350,27 @@ export function SourcePanel(props: Props) {
                   </div>
                 </div>
               ) : null}
-              {nonExactCount > 0 ? (
+              {connections.references.length > 0 ? (
+                <div className="source-connections-row">
+                  <span className="source-connections-label">References</span>
+                  <div className="source-connections-chips">
+                    {connections.references.slice(0, 8).map((sym) => (
+                      <button
+                        key={sym.id}
+                        type="button"
+                        className="btn-subtle source-link-chip source-link-chip-ref"
+                        onClick={() => props.onFollowSymbol(sym)}
+                      >
+                        {sym.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {connections.nonExactCount > 0 ? (
                 <p className="source-connections-unknowns">
-                  {nonExactCount} unresolved or unsupported observation(s) —
-                  inspect details in Trace.
+                  {connections.nonExactCount} unresolved or unsupported
+                  observation(s) — inspect details in Trace.
                 </p>
               ) : null}
             </div>

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { TestTrace } from '@codethread/contracts';
 import type { CodeSymbol } from './types.ts';
 
@@ -41,7 +42,22 @@ export function TestTraceDetail({
   onSelectEvidence,
   onFollowSymbol,
 }: Props) {
-  const symbolMap = new Map(trace.symbols.map((sym) => [sym.id, sym]));
+  const { symbolMap, stepsByPhase, linksByStepId } = useMemo(() => {
+    const syms = new Map(trace.symbols.map((sym) => [sym.id, sym] as const));
+    const phases = new Map<(typeof PHASE_ORDER)[number], typeof trace.steps>();
+    for (const step of trace.steps) {
+      const bucket = phases.get(step.phase);
+      if (bucket) bucket.push(step);
+      else phases.set(step.phase, [step]);
+    }
+    const links = new Map<string, typeof trace.links>();
+    for (const link of trace.links) {
+      const bucket = links.get(link.stepId);
+      if (bucket) bucket.push(link);
+      else links.set(link.stepId, [link]);
+    }
+    return { symbolMap: syms, stepsByPhase: phases, linksByStepId: links };
+  }, [trace]);
 
   return (
     <section
@@ -73,20 +89,18 @@ export function TestTraceDetail({
           ? ` · ${plural(trace.relations.length, 'downstream call', 'downstream calls')}`
           : ''}
         {trace.meta.truncated
-          ? ` · truncated (${trace.meta.truncationReasons.join(', ')})`
+          ? ` · truncated (${trace.meta.truncationReasons.map((reason) => reason.replace(/_/g, ' ')).join(', ')})`
           : ''}
       </p>
       {PHASE_ORDER.map((phase) => {
-        const phaseSteps = trace.steps.filter((step) => step.phase === phase);
+        const phaseSteps = stepsByPhase.get(phase) ?? [];
         if (phaseSteps.length === 0) return null;
         return (
           <div key={phase} className="explorer-section">
             <h4 className="trace-phase-heading">{PHASE_LABELS[phase]}</h4>
             <ol className="trace-step-list">
               {phaseSteps.map((step) => {
-                const stepLinks = trace.links.filter(
-                  (link) => link.stepId === step.id,
-                );
+                const stepLinks = linksByStepId.get(step.id) ?? [];
                 return (
                   <li key={step.id} className="trace-step-item">
                     <div className="trace-row">

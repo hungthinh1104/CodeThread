@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type {
   AiSynthesisResponse,
   CodeSymbol,
@@ -53,38 +54,38 @@ type Props = {
 export function NotesResult(props: Props) {
   const { notes, graph, pathContext, pathTarget, candidates } = props;
 
-  const symbolsById = new Map<string, CodeSymbol>();
-  for (const sym of graph?.graph.symbols ?? []) symbolsById.set(sym.id, sym);
-  for (const sym of pathContext?.symbols ?? []) symbolsById.set(sym.id, sym);
-  for (const sym of candidates) symbolsById.set(sym.id, sym);
-  if (pathTarget) symbolsById.set(pathTarget.id, pathTarget);
+  const { symbolsById, relationsById, evidenceById, filePathById } =
+    useMemo(() => {
+      const syms = new Map<string, CodeSymbol>();
+      for (const sym of graph?.graph.symbols ?? []) syms.set(sym.id, sym);
+      for (const sym of pathContext?.symbols ?? []) syms.set(sym.id, sym);
+      for (const sym of candidates) syms.set(sym.id, sym);
+      if (pathTarget) syms.set(pathTarget.id, pathTarget);
 
-  const relationsById = new Map<
-    string,
-    GraphProjection['graph']['relations'][number]
-  >();
-  for (const rel of graph?.graph.relations ?? []) {
-    relationsById.set(rel.id, rel);
-  }
-  for (const rel of pathContext?.relations ?? []) {
-    relationsById.set(rel.id, rel);
-  }
+      const rels = new Map<
+        string,
+        GraphProjection['graph']['relations'][number]
+      >();
+      for (const rel of graph?.graph.relations ?? []) rels.set(rel.id, rel);
+      for (const rel of pathContext?.relations ?? []) rels.set(rel.id, rel);
 
-  const evidenceById = new Map<
-    string,
-    GraphProjection['graph']['evidenceRefs'][number]
-  >();
-  for (const ev of graph?.graph.evidenceRefs ?? []) {
-    evidenceById.set(ev.id, ev);
-  }
-  for (const ev of pathContext?.evidenceRefs ?? []) {
-    evidenceById.set(ev.id, ev);
-  }
+      const evs = new Map<
+        string,
+        GraphProjection['graph']['evidenceRefs'][number]
+      >();
+      for (const ev of graph?.graph.evidenceRefs ?? []) evs.set(ev.id, ev);
+      for (const ev of pathContext?.evidenceRefs ?? []) evs.set(ev.id, ev);
 
-  const filePathById = new Map<string, string>();
-  for (const sym of symbolsById.values()) {
-    filePathById.set(sym.fileId, sym.filePath);
-  }
+      const files = new Map<string, string>();
+      for (const sym of syms.values()) files.set(sym.fileId, sym.filePath);
+
+      return {
+        symbolsById: syms,
+        relationsById: rels,
+        evidenceById: evs,
+        filePathById: files,
+      };
+    }, [graph, pathContext, pathTarget, candidates]);
 
   function citationLabel(evidenceId: string, fallbackIndex: number): string {
     const ref = evidenceById.get(evidenceId);
