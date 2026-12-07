@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { TraceGraph } from './TraceGraph.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
@@ -23,6 +24,7 @@ type Props = {
 };
 
 export function TracePanel(props: Props) {
+  const { m, format } = useI18n();
   const { root, graphProjection } = props;
   const graph = graphProjection?.graph;
   const { symbolById, evidenceById } = useMemo(
@@ -46,7 +48,7 @@ export function TracePanel(props: Props) {
       tabIndex={0}
     >
       <fieldset className="filters">
-        <legend className="sr-only">Relationship kinds</legend>
+        <legend className="sr-only">{m.trace.relationKindsLegend}</legend>
         <div className="filter-group">
           {(['calls', 'references'] as const).map((kind) => (
             <label
@@ -74,7 +76,7 @@ export function TracePanel(props: Props) {
           ))}
         </div>
         <div className="filter-direction">
-          <label htmlFor="direction-select">Direction</label>
+          <label htmlFor="direction-select">{m.trace.direction}</label>
           <select
             id="direction-select"
             value={props.direction}
@@ -85,41 +87,41 @@ export function TracePanel(props: Props) {
             }
             disabled={!root}
           >
-            <option value="outgoing">Outgoing</option>
-            <option value="incoming">Incoming</option>
-            <option value="both">Incoming and outgoing</option>
+            <option value="outgoing">{m.trace.dirOutgoing}</option>
+            <option value="incoming">{m.trace.dirIncoming}</option>
+            <option value="both">{m.trace.dirBoth}</option>
           </select>
         </div>
       </fieldset>
-      {!root ? (
-        <p className="empty-state">
-          Select a symbol to query static relationships.
-        </p>
-      ) : null}
-      {props.graphLoading ? (
-        <p role="status">Querying the pinned snapshot…</p>
-      ) : null}
+      {!root ? <p className="empty-state">{m.trace.selectPrompt}</p> : null}
+      {props.graphLoading ? <p role="status">{m.trace.querying}</p> : null}
       {props.graphError ? (
         <div className="notice error" role="alert">
           <span>{props.graphError}</span>
           <button type="button" onClick={props.onRetryGraph}>
-            Retry trace
+            {m.trace.retryTrace}
           </button>
         </div>
       ) : null}
       {graph?.meta ? (
         <div className="coverage-summary">
           <div className="coverage-status" role="status">
-            <span>Evidence basis: static</span>
-            <span>Coverage: {graph.meta.coverage}</span>
+            <span>{m.trace.evidenceBasisStatic}</span>
+            <span>
+              {format(m.trace.coverage, { coverage: graph.meta.coverage })}
+            </span>
             <span>
               {graph.meta.truncated
-                ? `Truncated: ${graph.meta.truncationReasons.map((reason) => reason.replace(/_/g, ' ')).join(', ')}`
-                : 'Query not truncated'}
+                ? format(m.trace.truncated, {
+                    reasons: graph.meta.truncationReasons
+                      .map((reason) => reason.replace(/_/g, ' '))
+                      .join(', '),
+                  })
+                : m.trace.notTruncated}
             </span>
           </div>
           <details>
-            <summary>Applied query limits</summary>
+            <summary>{m.trace.appliedLimits}</summary>
             <dl className="limits-list">
               {Object.entries(graph.meta.appliedLimits).map(([key, value]) => (
                 <div key={key} className="limits-row">
@@ -172,7 +174,7 @@ export function TracePanel(props: Props) {
                   <div className="relation-head">
                     {props.direction === 'both' ? (
                       <span className="relation-dir-tag">
-                        {isIncoming ? 'Incoming' : 'Outgoing'}
+                        {isIncoming ? m.trace.tagIncoming : m.trace.tagOutgoing}
                       </span>
                     ) : null}
                     <strong className={`relation-kind kind-${relation.kind}`}>
@@ -193,15 +195,15 @@ export function TracePanel(props: Props) {
                     {target
                       ? ` → ${target.name}`
                       : relation.resolution.status === 'exact'
-                        ? ' → target omitted by graph limit'
-                        : ' → no exact target'}
+                        ? m.trace.targetOmitted
+                        : m.trace.noExactTarget}
                   </span>
                 </div>
                 <div className="row-actions">
                   <button
                     className="btn-ghost"
                     type="button"
-                    aria-label="Inspect occurrence evidence"
+                    aria-label={m.trace.inspectOccurrenceAria}
                     onClick={(event) =>
                       props.onSelectEvidence(
                         relation.siteEvidenceId,
@@ -210,7 +212,7 @@ export function TracePanel(props: Props) {
                       )
                     }
                   >
-                    Show call site
+                    {m.trace.showCallSite}
                   </button>
                   {relation.resolution.status === 'exact' && target ? (
                     <button
@@ -218,7 +220,7 @@ export function TracePanel(props: Props) {
                       type="button"
                       onClick={() => props.onFollowSymbol(target)}
                     >
-                      Follow {target.name}
+                      {format(m.trace.followSymbol, { name: target.name })}
                     </button>
                   ) : null}
                 </div>
@@ -227,14 +229,11 @@ export function TracePanel(props: Props) {
           })}
         </ol>
       ) : graph && root && !props.graphLoading ? (
-        <p className="empty-state">
-          No returned relationships match these filters. Unsupported or
-          unanalyzed relationships may still exist.
-        </p>
+        <p className="empty-state">{m.trace.emptyFiltered}</p>
       ) : null}
       {graphProjection?.unknowns.items.length ? (
         <section aria-labelledby="unknown-heading">
-          <h3 id="unknown-heading">Unresolved or unsupported observations</h3>
+          <h3 id="unknown-heading">{m.trace.unknownHeading}</h3>
           <ol className="relationship-list">
             {graphProjection.unknowns.items.map((item) => (
               <li
@@ -253,15 +252,14 @@ export function TracePanel(props: Props) {
                     ) : null}
                   </div>
                   <span className="observation-message">
-                    {item.diagnostic?.message ??
-                      'No exact target is available.'}
+                    {item.diagnostic?.message ?? m.trace.noExactTargetMsg}
                   </span>
                 </div>
                 <div className="row-actions">
                   <button
                     className="btn-ghost"
                     type="button"
-                    aria-label="Inspect source evidence"
+                    aria-label={m.trace.inspectSourceAria}
                     onClick={(event) =>
                       props.onSelectEvidence(
                         item.evidenceId,
@@ -269,7 +267,7 @@ export function TracePanel(props: Props) {
                       )
                     }
                   >
-                    Show source
+                    {m.trace.showSource}
                   </button>
                 </div>
               </li>

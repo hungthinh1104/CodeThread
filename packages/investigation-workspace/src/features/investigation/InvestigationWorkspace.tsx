@@ -1,6 +1,7 @@
 'use client';
 
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { EvidenceInspector } from './EvidenceInspector.tsx';
 import { ExplorerRegion } from './ExplorerRegion.tsx';
 import { MainRegion } from './MainRegion.tsx';
@@ -18,6 +19,7 @@ function formatExpiry(expiresAt: string): string {
 }
 
 export function InvestigationWorkspace() {
+  const { m, format } = useI18n();
   const {
     history,
     inspector,
@@ -60,31 +62,31 @@ export function InvestigationWorkspace() {
         }
         actions={
           <>
-            <nav
-              className="history-controls"
-              aria-label="Investigation history"
-            >
+            <nav className="history-controls" aria-label={m.nav.historyLabel}>
               <button
                 type="button"
                 onClick={() => history.move(-1)}
                 disabled={!history.canBack}
-                title="Back to previous step"
+                title={m.nav.backTitle}
               >
-                Back
+                {m.nav.back}
               </button>
               <button
                 type="button"
                 onClick={() => history.move(1)}
                 disabled={!history.canForward}
-                title="Forward to next step"
+                title={m.nav.forwardTitle}
               >
-                Forward
+                {m.nav.forward}
               </button>
               {history.total > 1 ? (
                 <span
                   className="history-position"
                   aria-live="polite"
-                  aria-label={`History step ${history.step} of ${history.total}`}
+                  aria-label={format(m.nav.historyStepLabel, {
+                    step: history.step,
+                    total: history.total,
+                  })}
                 >
                   {history.step}/{history.total}
                 </span>
@@ -100,7 +102,7 @@ export function InvestigationWorkspace() {
               aria-haspopup="dialog"
               onClick={(event) => inspector.openInspector(event.currentTarget)}
             >
-              Evidence
+              {m.nav.evidence}
             </button>
           </>
         }
@@ -156,7 +158,7 @@ export function InvestigationWorkspace() {
         />
       </div>
       <AppStatusBar
-        summary="Pinned snapshot · static evidence"
+        summary={m.status.pinnedStatic}
         inert={inspector.inspectorModal}
         leftExtra={
           !inspector.compactViewport && layout.isCustomized ? (
@@ -165,7 +167,7 @@ export function InvestigationWorkspace() {
               type="button"
               onClick={layout.resetLayout}
             >
-              Reset layout
+              {m.status.resetLayout}
             </button>
           ) : null
         }
@@ -176,8 +178,10 @@ export function InvestigationWorkspace() {
               role={sessionExpired ? 'status' : undefined}
             >
               {sessionExpired
-                ? 'Session expired — reselect a repository.'
-                : `Expires ${formatExpiry(workspace.expiresAt)}`}
+                ? m.status.sessionExpired
+                : format(m.status.expiresAt, {
+                    time: formatExpiry(workspace.expiresAt),
+                  })}
             </span>
           ) : null
         }

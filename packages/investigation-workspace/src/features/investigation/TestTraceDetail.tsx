@@ -1,14 +1,7 @@
 import { useMemo } from 'react';
 import type { TestTrace } from '@codethread/contracts';
+import { useI18n } from '../shared/i18n/index.tsx';
 import type { CodeSymbol } from './types.ts';
-
-const PHASE_LABELS = {
-  beforeAll: 'Before all',
-  beforeEach: 'Before each',
-  testBody: 'Test body',
-  afterEach: 'After each',
-  afterAll: 'After all',
-} as const;
 
 const PHASE_ORDER = [
   'beforeAll',
@@ -42,6 +35,14 @@ export function TestTraceDetail({
   onSelectEvidence,
   onFollowSymbol,
 }: Props) {
+  const { m, format } = useI18n();
+  const phaseLabels = {
+    beforeAll: m.tests.phaseBeforeAll,
+    beforeEach: m.tests.phaseBeforeEach,
+    testBody: m.tests.phaseTestBody,
+    afterEach: m.tests.phaseAfterEach,
+    afterAll: m.tests.phaseAfterAll,
+  } as const;
   const { symbolMap, stepsByPhase, linksByStepId } = useMemo(() => {
     const syms = new Map(trace.symbols.map((sym) => [sym.id, sym] as const));
     const phases = new Map<(typeof PHASE_ORDER)[number], typeof trace.steps>();
@@ -78,7 +79,7 @@ export function TestTraceDetail({
             )
           }
         >
-          Inspect test source
+          {m.tests.inspectTestSource}
         </button>
       </div>
       <p className="muted small">
@@ -97,7 +98,7 @@ export function TestTraceDetail({
         if (phaseSteps.length === 0) return null;
         return (
           <div key={phase} className="explorer-section">
-            <h4 className="trace-phase-heading">{PHASE_LABELS[phase]}</h4>
+            <h4 className="trace-phase-heading">{phaseLabels[phase]}</h4>
             <ol className="trace-step-list">
               {phaseSteps.map((step) => {
                 const stepLinks = linksByStepId.get(step.id) ?? [];
@@ -105,7 +106,11 @@ export function TestTraceDetail({
                   <li key={step.id} className="trace-step-item">
                     <div className="trace-row">
                       <span className="badge">{humanizeToken(step.kind)}</span>
-                      <span>Step {step.syntaxOrdinal + 1}</span>
+                      <span>
+                        {format(m.tests.stepLabel, {
+                          number: step.syntaxOrdinal + 1,
+                        })}
+                      </span>
                       <button
                         type="button"
                         className="btn-ghost small-btn"
@@ -118,7 +123,7 @@ export function TestTraceDetail({
                           )
                         }
                       >
-                        Evidence
+                        {m.tests.evidenceBtn}
                       </button>
                     </div>
                     {stepLinks.length > 0 ? (
@@ -147,7 +152,7 @@ export function TestTraceDetail({
                                 </button>
                               ) : (
                                 <span className="muted small">
-                                  Unresolved target
+                                  {m.tests.unresolvedTarget}
                                 </span>
                               )}
                               <button
@@ -162,7 +167,7 @@ export function TestTraceDetail({
                                   )
                                 }
                               >
-                                Site
+                                {m.tests.siteBtn}
                               </button>
                             </li>
                           );
@@ -178,7 +183,11 @@ export function TestTraceDetail({
       })}
       {trace.diagnostics.length > 0 ? (
         <details className="diagnostics">
-          <summary>Test trace diagnostics ({trace.diagnostics.length})</summary>
+          <summary>
+            {format(m.tests.traceDiagnostics, {
+              count: trace.diagnostics.length,
+            })}
+          </summary>
           <ul>
             {trace.diagnostics.map((diag) => (
               <li key={diag.id}>

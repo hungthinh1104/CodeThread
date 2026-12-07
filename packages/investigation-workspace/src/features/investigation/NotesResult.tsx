@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import type {
   AiSynthesisResponse,
   CodeSymbol,
@@ -7,12 +8,6 @@ import type {
 } from './types.ts';
 
 type ClaimType = AiSynthesisResponse['claims'][number]['claimType'];
-
-const CLAIM_TYPE_LABELS: Record<ClaimType, string> = {
-  observed_fact: 'Observed fact',
-  static_inference: 'Static inference',
-  uncertainty_note: 'Uncertainty',
-};
 
 function formatContextBounds(notes: AiSynthesisResponse): string | null {
   const parts: string[] = [];
@@ -52,7 +47,13 @@ type Props = {
 };
 
 export function NotesResult(props: Props) {
+  const { m, format } = useI18n();
   const { notes, graph, pathContext, pathTarget, candidates } = props;
+  const claimTypeLabels: Record<ClaimType, string> = {
+    observed_fact: m.notes.claimObservedFact,
+    static_inference: m.notes.claimStaticInference,
+    uncertainty_note: m.notes.claimUncertainty,
+  };
 
   const { symbolsById, relationsById, evidenceById, filePathById } =
     useMemo(() => {
@@ -89,7 +90,11 @@ export function NotesResult(props: Props) {
 
   function citationLabel(evidenceId: string, fallbackIndex: number): string {
     const ref = evidenceById.get(evidenceId);
-    if (!ref) return `Source excerpt ${fallbackIndex + 1}`;
+    if (!ref) {
+      return format(m.notes.sourceExcerptFallback, {
+        index: fallbackIndex + 1,
+      });
+    }
     const path = filePathById.get(ref.fileId);
     const base = path ? (path.split('/').at(-1) ?? path) : 'source';
     return `${base}:${ref.range.start.line}`;
@@ -101,20 +106,26 @@ export function NotesResult(props: Props) {
     <div className="notes-result">
       <div className="coverage-summary">
         <div className="coverage-status" role="status">
-          <span>Generated static notes (not proof)</span>
+          <span>{m.notes.headerStatus}</span>
           <span>
-            Verified {notes.verification.verifiedClaims} of{' '}
-            {notes.verification.verifiedClaims +
-              notes.verification.rejectedClaims}{' '}
-            claims
+            {format(m.notes.verifiedClaims, {
+              verified: notes.verification.verifiedClaims,
+              total:
+                notes.verification.verifiedClaims +
+                notes.verification.rejectedClaims,
+            })}
           </span>
-          <code>Packet {notes.provenance.packetHash.slice(0, 12)}</code>
+          <code>
+            {format(m.notes.packetLabel, {
+              hash: notes.provenance.packetHash.slice(0, 12),
+            })}
+          </code>
         </div>
       </div>
 
       {boundsNotice ? (
         <p className="notice warning" role="status">
-          Context bounds: {boundsNotice}.
+          {format(m.notes.contextBounds, { bounds: boundsNotice })}
         </p>
       ) : null}
 
@@ -122,8 +133,7 @@ export function NotesResult(props: Props) {
         <p className="notes-summary">{notes.summary}</p>
       ) : (
         <p className="notice warning" role="status">
-          Summary suppressed because no generated claims passed deterministic
-          citation verification.
+          {m.notes.summarySuppressed}
         </p>
       )}
 
@@ -140,14 +150,14 @@ export function NotesResult(props: Props) {
                   <span
                     className={`notes-claim-type claim-type-${claim.claimType}`}
                   >
-                    {CLAIM_TYPE_LABELS[claim.claimType]}
+                    {claimTypeLabels[claim.claimType]}
                   </span>
                   {claim.relationIds.map((relId) => {
                     const rel = relationsById.get(relId);
                     if (!rel) {
                       return (
                         <span key={relId} className="badge">
-                          Verified relation
+                          {m.notes.verifiedRelation}
                         </span>
                       );
                     }
@@ -197,7 +207,7 @@ export function NotesResult(props: Props) {
           className="notes-subsection"
           aria-labelledby="notes-next-heading"
         >
-          <h3 id="notes-next-heading">Suggested next symbols</h3>
+          <h3 id="notes-next-heading">{m.notes.suggestedNextHeading}</h3>
           <ol className="relationship-list">
             {notes.nextSteps.map((step) => {
               const sym = symbolsById.get(step.symbolId);
@@ -236,7 +246,7 @@ export function NotesResult(props: Props) {
                         type="button"
                         onClick={() => props.onFollowSymbol(sym)}
                       >
-                        Follow {sym.name}
+                        {format(m.trace.followSymbol, { name: sym.name })}
                       </button>
                     ) : null}
                   </div>
@@ -252,7 +262,9 @@ export function NotesResult(props: Props) {
           className="notes-subsection"
           aria-labelledby="notes-uncertainties-heading"
         >
-          <h3 id="notes-uncertainties-heading">Noted uncertainties</h3>
+          <h3 id="notes-uncertainties-heading">
+            {m.notes.uncertaintiesHeading}
+          </h3>
           <ul className="notes-bullet-list">
             {notes.uncertainties.map((item, idx) => (
               <li key={idx}>{item}</li>
@@ -264,7 +276,9 @@ export function NotesResult(props: Props) {
       {notes.verification.rejectedItems.length > 0 ? (
         <details className="diagnostics">
           <summary>
-            Rejected by verifier ({notes.verification.rejectedItems.length})
+            {format(m.notes.rejectedHeading, {
+              count: notes.verification.rejectedItems.length,
+            })}
           </summary>
           <ul>
             {notes.verification.rejectedItems.map((item, idx) => (

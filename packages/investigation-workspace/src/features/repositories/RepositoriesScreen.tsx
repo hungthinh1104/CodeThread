@@ -13,10 +13,12 @@ import {
   type ScanRecord,
 } from '../shared/admin-api.ts';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { HealthSummary, useStandaloneTheme } from '../shared/StatusChrome.tsx';
 import { RepositoryScansPanel } from './RepositoryScansPanel.tsx';
 
 export function RepositoriesScreen() {
+  const { m, format } = useI18n();
   const { theme, setTheme } = useStandaloneTheme();
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -159,7 +161,7 @@ export function RepositoriesScreen() {
     <div className="page-shell admin-shell">
       <AppHeader
         screen="repositories"
-        title="Repositories"
+        title={m.repositories.screenTitle}
         activeScanId={selectedRepo?.activeScanId ?? null}
         context={
           selectedRepo ? (
@@ -173,7 +175,7 @@ export function RepositoriesScreen() {
             disabled={loading}
             onClick={() => void refreshAll()}
           >
-            {loading ? 'Refreshing…' : 'Refresh'}
+            {loading ? m.repositories.refreshing : m.repositories.refresh}
           </button>
         }
       />
@@ -181,29 +183,31 @@ export function RepositoriesScreen() {
       <div className="admin-grid">
         <aside className="region explorer" aria-labelledby="intake-heading">
           <div className="region-title pane-header">
-            <h2 id="intake-heading">Workspace repositories</h2>
+            <h2 id="intake-heading">{m.repositories.heading}</h2>
           </div>
           <div className="pane-body">
-            <h3>Service status</h3>
+            <h3>{m.status.backendReadiness}</h3>
             <HealthSummary health={health} error={healthError} />
 
             <section
               className="explorer-section"
               aria-labelledby="register-repo-heading"
             >
-              <h3 id="register-repo-heading">Register local repository</h3>
+              <h3 id="register-repo-heading">
+                {m.repositories.registerHeading}
+              </h3>
               <form
                 className="stack-form"
                 onSubmit={(event) => void handleRegisterRepository(event)}
               >
                 <label className="field-label" htmlFor="repo-locator-input">
-                  Local path beneath allowed root
+                  {m.repositories.locatorLabel}
                 </label>
                 <input
                   id="repo-locator-input"
                   type="text"
                   maxLength={4096}
-                  placeholder="/path/to/local/repo"
+                  placeholder={m.repositories.locatorPlaceholder}
                   value={locatorInput}
                   onChange={(event) => setLocatorInput(event.target.value)}
                   disabled={registerPending}
@@ -213,7 +217,9 @@ export function RepositoriesScreen() {
                   type="submit"
                   disabled={registerPending || !locatorInput.trim()}
                 >
-                  {registerPending ? 'Registering…' : 'Register repository'}
+                  {registerPending
+                    ? m.repositories.registering
+                    : m.repositories.registerBtn}
                 </button>
               </form>
               {registerError ? (
@@ -228,14 +234,17 @@ export function RepositoriesScreen() {
               aria-labelledby="repo-list-heading"
             >
               <div className="section-heading-row">
-                <h3 id="repo-list-heading">Indexed repositories</h3>
-                <span>{repositories.length} total</span>
+                <h3 id="repo-list-heading">
+                  {format(m.repositories.registeredList, {
+                    count: repositories.length,
+                  })}
+                </h3>
               </div>
               {loadError ? (
                 <div className="notice error" role="alert">
                   <span>{loadError}</span>
                   <button type="button" onClick={() => void refreshAll()}>
-                    Retry
+                    {m.common.retry}
                   </button>
                 </div>
               ) : null}
@@ -265,10 +274,7 @@ export function RepositoriesScreen() {
                   })}
                 </ul>
               ) : !loading && !loadError ? (
-                <p className="muted small">
-                  No repositories registered yet. Enter a local Git path above
-                  to register one.
-                </p>
+                <p className="muted small">{m.repositories.noRepos}</p>
               ) : null}
             </section>
           </div>
@@ -293,7 +299,7 @@ export function RepositoriesScreen() {
       </div>
 
       <AppStatusBar
-        summary="Local repository intake and scan management"
+        summary={m.repositories.statusBarSummary}
         theme={theme}
         onThemeChange={setTheme}
       />

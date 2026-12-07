@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { useI18n } from '../shared/i18n/index.tsx';
 import type {
   ProjectContexts,
   RepositoryItem,
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function ContextSection(props: Props) {
+  const { m, format } = useI18n();
   const unavailableProjects =
     props.projects?.items.filter(
       (item) => item.status !== 'ready' || item.snapshotId === null,
@@ -23,7 +25,7 @@ export function ContextSection(props: Props) {
   return (
     <>
       <label className="field-label" htmlFor="repository-select">
-        Repository and scan
+        {m.explorer.repositoryAndScan}
       </label>
       <select
         id="repository-select"
@@ -32,22 +34,22 @@ export function ContextSection(props: Props) {
           props.onRepositoryChange(event.currentTarget.value)
         }
       >
-        <option value="">Choose a repository</option>
+        <option value="">{m.explorer.chooseRepository}</option>
         {props.repositories.map((repository) => (
           <option key={repository.id} value={repository.id}>
             {repository.label}
-            {repository.activeScanId ? '' : ' — no scan'}
+            {repository.activeScanId ? '' : m.explorer.noScanSuffix}
           </option>
         ))}
       </select>
       {props.workspace ? (
         <div className="context-summary">
           <div className="context-row">
-            <span className="context-key">Revision</span>
+            <span className="context-key">{m.explorer.revision}</span>
             <span className="context-val">{props.workspace.revision}</span>
           </div>
           <div className="context-row">
-            <span className="context-key">Scan</span>
+            <span className="context-key">{m.explorer.scan}</span>
             <code
               className="context-val context-truncate"
               title={props.workspace.scanId}
@@ -64,16 +66,16 @@ export function ContextSection(props: Props) {
         </div>
       ) : (
         <p className="muted small context-hint">
-          Select a scanned repository, or register and scan one in{' '}
+          {m.explorer.selectRepoHintPrefix}
           <Link className="inline-link" href="/repositories">
-            Repositories
+            {m.nav.repositories}
           </Link>
           .
         </p>
       )}
 
       <label className="field-label" htmlFor="project-select">
-        Project context
+        {m.explorer.projectContext}
       </label>
       <select
         id="project-select"
@@ -81,7 +83,7 @@ export function ContextSection(props: Props) {
         onChange={(event) => props.onProjectChange(event.currentTarget.value)}
         disabled={!props.projects}
       >
-        <option value="">Choose a project context</option>
+        <option value="">{m.explorer.chooseProject}</option>
         {props.projects?.items.map((item) => (
           <option
             key={item.id}
@@ -90,7 +92,9 @@ export function ContextSection(props: Props) {
           >
             {item.label} — {item.status}
             {item.diagnosticCount > 0
-              ? ` (${item.diagnosticCount} diagnostics)`
+              ? format(m.explorer.diagnosticsCount, {
+                  count: item.diagnosticCount,
+                })
               : ''}
           </option>
         ))}
@@ -98,7 +102,9 @@ export function ContextSection(props: Props) {
       {unavailableProjects.length ? (
         <details className="diagnostics">
           <summary>
-            Unavailable project contexts ({unavailableProjects.length})
+            {format(m.explorer.unavailableContexts, {
+              count: unavailableProjects.length,
+            })}
           </summary>
           <ul>
             {unavailableProjects.map((item) => (
@@ -114,9 +120,7 @@ export function ContextSection(props: Props) {
                   </span>
                 ))}
                 {!item.diagnostics.length ? (
-                  <span>
-                    No detailed diagnostic was returned for this context.
-                  </span>
+                  <span>{m.explorer.noDetailedDiagnostic}</span>
                 ) : null}
               </li>
             ))}
@@ -124,16 +128,28 @@ export function ContextSection(props: Props) {
         </details>
       ) : null}
       {props.projects?.source ? (
-        <ul className="coverage-checks" aria-label="Repository completeness">
+        <ul
+          className="coverage-checks"
+          aria-label={m.explorer.repoCompleteness}
+        >
           {(
             [
-              ['Git inventory:', props.projects.source.inventoryComplete],
               [
-                'Source coverage:',
+                m.explorer.gitInventory,
+                props.projects.source.inventoryComplete,
+              ],
+              [
+                m.explorer.sourceCoverage,
                 props.projects.source.sourceCoverageComplete,
               ],
-              ['Project analysis:', props.projects.source.analysisComplete],
-              ['Compiler contexts:', props.projects.source.contextComplete],
+              [
+                m.explorer.projectAnalysis,
+                props.projects.source.analysisComplete,
+              ],
+              [
+                m.explorer.compilerContexts,
+                props.projects.source.contextComplete,
+              ],
             ] as const
           ).map(([label, complete]) => (
             <li
@@ -142,7 +158,7 @@ export function ContextSection(props: Props) {
             >
               <span className="check-label">{label}</span>{' '}
               <span className="check-state">
-                {complete ? 'complete' : 'incomplete'}
+                {complete ? m.explorer.complete : m.explorer.incomplete}
               </span>
             </li>
           ))}
@@ -151,7 +167,9 @@ export function ContextSection(props: Props) {
       {props.projects?.source?.diagnostics.length ? (
         <details className="diagnostics">
           <summary>
-            Repository diagnostics ({props.projects.source.diagnostics.length})
+            {format(m.explorer.repoDiagnostics, {
+              count: props.projects.source.diagnostics.length,
+            })}
           </summary>
           <ul>
             {props.projects.source.diagnostics.map((item, index) => (

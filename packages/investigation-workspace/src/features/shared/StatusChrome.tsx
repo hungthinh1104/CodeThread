@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ThemePreference } from '../investigation/useWorkbenchLayout.ts';
 import type { HealthStatus, ScanState } from './admin-api.ts';
+import { useI18n } from './i18n/index.tsx';
 
 const STORAGE_KEY = 'codethread-workspace-layout-v1';
 
@@ -52,8 +53,13 @@ export function ThemeSwitcher({
   theme: ThemePreference;
   onChange: (next: ThemePreference) => void;
 }) {
+  const { m } = useI18n();
   return (
-    <div className="theme-switcher" role="group" aria-label="Color theme">
+    <div
+      className="theme-switcher"
+      role="group"
+      aria-label={m.status.colorTheme}
+    >
       {(['system', 'light', 'dark'] as const).map((option) => (
         <button
           key={option}
@@ -62,7 +68,11 @@ export function ThemeSwitcher({
           aria-pressed={theme === option}
           onClick={() => onChange(option)}
         >
-          {option === 'system' ? 'Auto' : option === 'light' ? 'Light' : 'Dark'}
+          {option === 'system'
+            ? m.status.themeAuto
+            : option === 'light'
+              ? m.status.themeLight
+              : m.status.themeDark}
         </button>
       ))}
     </div>
@@ -88,6 +98,7 @@ export function HealthSummary({
   health: HealthStatus | null;
   error: string | null;
 }) {
+  const { m } = useI18n();
   if (error) {
     return (
       <div className="notice error" role="alert">
@@ -96,12 +107,12 @@ export function HealthSummary({
     );
   }
   if (!health) {
-    return <p className="muted small">Checking service status…</p>;
+    return <p className="muted small">{m.status.checkingHealth}</p>;
   }
   return (
-    <ul className="coverage-checks" aria-label="Backend readiness">
+    <ul className="coverage-checks" aria-label={m.status.backendReadiness}>
       <li className="check-complete">
-        <span className="check-label">API:</span>
+        <span className="check-label">{m.status.api}</span>
         <span className="check-state">{health.api}</span>
       </li>
       <li
@@ -109,7 +120,7 @@ export function HealthSummary({
           health.database === 'ready' ? 'check-complete' : 'check-incomplete'
         }
       >
-        <span className="check-label">Database:</span>
+        <span className="check-label">{m.status.database}</span>
         <span className="check-state">{health.database}</span>
       </li>
       <li
@@ -117,13 +128,13 @@ export function HealthSummary({
           health.worker === 'ready' ? 'check-complete' : 'check-incomplete'
         }
       >
-        <span className="check-label">Worker:</span>
+        <span className="check-label">{m.status.worker}</span>
         <span className="check-state">{health.worker}</span>
       </li>
       <li className={health.ready ? 'check-complete' : 'check-incomplete'}>
-        <span className="check-label">Overall:</span>
+        <span className="check-label">{m.status.overall}</span>
         <span className="check-state">
-          {health.ready ? 'ready' : 'degraded'}
+          {health.ready ? m.status.ready : m.status.degraded}
         </span>
       </li>
     </ul>

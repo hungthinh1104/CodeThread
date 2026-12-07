@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import {
   errorMessage,
@@ -35,6 +36,7 @@ type Props = {
 };
 
 export function PathsPanel(props: Props) {
+  const { m, format } = useI18n();
   const { root, scope } = props;
   const [targetQuery, setTargetQuery] = useState('');
   const [candidates, setCandidates] = useState<CodeSymbol[]>([]);
@@ -156,14 +158,11 @@ export function PathsPanel(props: Props) {
       tabIndex={0}
     >
       {props.hidden ? null : !root || !scope ? (
-        <p className="empty-state">
-          Select a symbol in Explorer to search exact static paths within this
-          snapshot.
-        </p>
+        <p className="empty-state">{m.paths.selectPrompt}</p>
       ) : (
         <>
           <fieldset className="filters paths-filters">
-            <legend className="sr-only">Path relationship kinds</legend>
+            <legend className="sr-only">{m.paths.legend}</legend>
             <div className="filter-group">
               {(['calls', 'references'] as const).map((kind) => (
                 <label
@@ -191,7 +190,7 @@ export function PathsPanel(props: Props) {
               ))}
             </div>
             <div className="filter-direction">
-              <label htmlFor="path-depth-select">Max depth</label>
+              <label htmlFor="path-depth-select">{m.paths.maxDepth}</label>
               <select
                 id="path-depth-select"
                 value={depth}
@@ -204,7 +203,10 @@ export function PathsPanel(props: Props) {
               >
                 {[1, 2, 3, 4, 5].map((value) => (
                   <option key={value} value={value}>
-                    {value} {value === 1 ? 'hop' : 'hops'}
+                    {format(
+                      value === 1 ? m.paths.hopSingular : m.paths.hopPlural,
+                      { count: value },
+                    )}
                   </option>
                 ))}
               </select>
@@ -214,13 +216,13 @@ export function PathsPanel(props: Props) {
           <div className="paths-toolbar">
             <div className="paths-target-field">
               <label className="field-label" htmlFor="path-target-query">
-                Target symbol from {root.name}
+                {format(m.paths.targetFrom, { name: root.name })}
               </label>
               <input
                 id="path-target-query"
                 value={targetQuery}
                 onChange={(event) => setTargetQuery(event.currentTarget.value)}
-                placeholder="Filter symbols in active project…"
+                placeholder={m.paths.filterPlaceholder}
                 maxLength={256}
                 autoComplete="off"
               />
@@ -231,13 +233,13 @@ export function PathsPanel(props: Props) {
               disabled={!target || loading}
               onClick={() => void runPathQuery()}
             >
-              {loading ? 'Searching…' : 'Find paths'}
+              {loading ? m.paths.searching : m.paths.findPaths}
             </button>
           </div>
 
           {target ? (
             <p className="muted small paths-selection-note">
-              Target selected: <strong>{target.name}</strong>{' '}
+              {m.paths.targetSelected} <strong>{target.name}</strong>{' '}
               <code>
                 {target.filePath}:{target.range.start.line}
               </code>
@@ -246,7 +248,7 @@ export function PathsPanel(props: Props) {
 
           {searching ? (
             <p className="muted small" role="status">
-              Searching candidate targets…
+              {m.paths.searchingCandidates}
             </p>
           ) : null}
           {searchError ? (
@@ -281,9 +283,7 @@ export function PathsPanel(props: Props) {
               })}
             </ul>
           ) : !searching && !searchError ? (
-            <p className="muted small">
-              No other symbols in this project match the target filter.
-            </p>
+            <p className="muted small">{m.paths.noCandidates}</p>
           ) : null}
 
           {error ? (
@@ -291,7 +291,7 @@ export function PathsPanel(props: Props) {
               <span>{error}</span>
               {target ? (
                 <button type="button" onClick={() => void runPathQuery()}>
-                  Retry path search
+                  {m.paths.retryPaths}
                 </button>
               ) : null}
             </div>
@@ -301,14 +301,24 @@ export function PathsPanel(props: Props) {
             <>
               <div className="coverage-summary">
                 <div className="coverage-status" role="status">
-                  <span>Evidence basis: static</span>
-                  <span>Coverage: {result.meta.coverage}</span>
+                  <span>{m.trace.evidenceBasisStatic}</span>
+                  <span>
+                    {format(m.trace.coverage, {
+                      coverage: result.meta.coverage,
+                    })}
+                  </span>
                   <span>
                     {result.meta.truncated
-                      ? `Truncated: ${result.meta.truncationReasons.join(', ')}`
-                      : 'Query not truncated'}
+                      ? format(m.trace.truncated, {
+                          reasons: result.meta.truncationReasons.join(', '),
+                        })
+                      : m.trace.notTruncated}
                   </span>
-                  <span>{result.paths.length} exact path(s)</span>
+                  <span>
+                    {format(m.paths.exactPathsCount, {
+                      count: result.paths.length,
+                    })}
+                  </span>
                   {props.aiEnabled && props.onExplainPath && target ? (
                     <button
                       type="button"
@@ -317,7 +327,7 @@ export function PathsPanel(props: Props) {
                         props.onExplainPath?.(target, depth, result)
                       }
                     >
-                      Explain path
+                      {m.paths.explainPath}
                     </button>
                   ) : null}
                 </div>
@@ -349,7 +359,12 @@ export function PathsPanel(props: Props) {
                               PATH #{pathIndex + 1}
                             </strong>
                             <span className="relation-resolution status-exact">
-                              {hopCount} {hopCount === 1 ? 'hop' : 'hops'}
+                              {format(
+                                hopCount === 1
+                                  ? m.paths.hopSingular
+                                  : m.paths.hopPlural,
+                                { count: hopCount },
+                              )}
                             </span>
                           </div>
                           <span className="relation-flow">
@@ -389,7 +404,7 @@ export function PathsPanel(props: Props) {
                                         );
                                     }}
                                   >
-                                    Inspect evidence
+                                    {m.paths.inspectEvidence}
                                   </button>
                                   {nextSymbol ? (
                                     <button
@@ -399,7 +414,9 @@ export function PathsPanel(props: Props) {
                                         props.onFollowSymbol(nextSymbol)
                                       }
                                     >
-                                      Follow {nextSymbol.name}
+                                      {format(m.trace.followSymbol, {
+                                        name: nextSymbol.name,
+                                      })}
                                     </button>
                                   ) : null}
                                 </div>
@@ -413,8 +430,7 @@ export function PathsPanel(props: Props) {
                 </ol>
               ) : (
                 <p className="empty-state">
-                  No exact static path found within depth {depth}. Indirect or
-                  unanalyzed paths may still exist.
+                  {format(m.paths.noPathFound, { depth })}
                 </p>
               )}
             </>

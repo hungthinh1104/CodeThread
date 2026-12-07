@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { RepositoryItem } from '../investigation/types.ts';
 import type { HealthStatus, ScanRecord } from '../shared/admin-api.ts';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { ScanStateBadge } from '../shared/StatusChrome.tsx';
 
 function formatTimestamp(iso: string): string {
@@ -33,6 +34,7 @@ type Props = {
 };
 
 export function RepositoryScansPanel(props: Props) {
+  const { m, format } = useI18n();
   const { selectedRepo } = props;
   const [revisionInput, setRevisionInput] = useState('HEAD');
   return (
@@ -40,18 +42,21 @@ export function RepositoryScansPanel(props: Props) {
       <div className="main-heading pane-header">
         <div className="main-heading-meta">
           <h2 id="repo-detail-heading">
-            {selectedRepo ? selectedRepo.label : 'Select a repository'}
+            {selectedRepo
+              ? selectedRepo.label
+              : m.repositories.selectRepoHeading}
           </h2>
           {selectedRepo ? (
             <p className="selected-symbol">
-              <span>Generation {selectedRepo.generation}</span>
+              <span>
+                {format(m.repositories.generation, {
+                  generation: selectedRepo.generation,
+                })}
+              </span>
               <code title={selectedRepo.id}>{selectedRepo.id.slice(0, 8)}</code>
             </p>
           ) : (
-            <p className="muted">
-              Select an indexed repository to inspect its scan history and open
-              a published snapshot.
-            </p>
+            <p className="muted">{m.repositories.selectRepoPrompt}</p>
           )}
         </div>
         {selectedRepo?.activeScanId ? (
@@ -60,13 +65,13 @@ export function RepositoryScansPanel(props: Props) {
               className="btn-link btn-subtle"
               href={`/scans/${selectedRepo.activeScanId}`}
             >
-              View active scan
+              {m.repositories.viewActiveScan}
             </Link>
             <Link
               className="btn-link btn-primary"
               href={`/?scanId=${selectedRepo.activeScanId}`}
             >
-              Open in Investigate
+              {m.repositories.openInInvestigate}
             </Link>
           </div>
         ) : null}
@@ -78,9 +83,7 @@ export function RepositoryScansPanel(props: Props) {
             <>
               {props.health && props.health.worker !== 'ready' ? (
                 <p className="notice warning" role="status">
-                  Background worker is unavailable. Existing published snapshots
-                  remain readable, while queued scans wait until worker
-                  readiness recovers.
+                  {m.repositories.workerDegradedNotice}
                 </p>
               ) : null}
 
@@ -89,7 +92,9 @@ export function RepositoryScansPanel(props: Props) {
                   className="admin-panel"
                   aria-labelledby="queue-scan-heading"
                 >
-                  <h3 id="queue-scan-heading">Run scan</h3>
+                  <h3 id="queue-scan-heading">
+                    {m.repositories.runScanHeading}
+                  </h3>
                   <form
                     className="inline-scan-form"
                     onSubmit={(event) => {
@@ -102,7 +107,7 @@ export function RepositoryScansPanel(props: Props) {
                       className="field-label"
                       htmlFor="scan-revision-input"
                     >
-                      Revision
+                      {m.repositories.revision}
                     </label>
                     <input
                       id="scan-revision-input"
@@ -110,7 +115,7 @@ export function RepositoryScansPanel(props: Props) {
                       maxLength={1024}
                       value={revisionInput}
                       onChange={(event) => setRevisionInput(event.target.value)}
-                      placeholder="HEAD or commit SHA"
+                      placeholder={m.repositories.revisionPlaceholder}
                       disabled={props.scanPending}
                     />
                     <button
@@ -118,7 +123,9 @@ export function RepositoryScansPanel(props: Props) {
                       type="submit"
                       disabled={props.scanPending}
                     >
-                      {props.scanPending ? 'Queuing…' : 'Run scan'}
+                      {props.scanPending
+                        ? m.repositories.queuing
+                        : m.repositories.runScanBtn}
                     </button>
                   </form>
                   {props.scanNotice ? (
@@ -139,14 +146,18 @@ export function RepositoryScansPanel(props: Props) {
                 aria-labelledby="scan-history-heading"
               >
                 <div className="section-heading-row">
-                  <h3 id="scan-history-heading">Recent scans</h3>
+                  <h3 id="scan-history-heading">
+                    {m.repositories.recentScans}
+                  </h3>
                   <button
                     className="btn-ghost"
                     type="button"
                     disabled={props.scansLoading}
                     onClick={() => props.onReloadScans(selectedRepo.id)}
                   >
-                    {props.scansLoading ? 'Loading…' : 'Reload scans'}
+                    {props.scansLoading
+                      ? m.common.loading
+                      : m.repositories.reloadScans}
                   </button>
                 </div>
                 {props.scansError ? (
@@ -156,7 +167,7 @@ export function RepositoryScansPanel(props: Props) {
                       type="button"
                       onClick={() => props.onReloadScans(selectedRepo.id)}
                     >
-                      Retry scans
+                      {m.common.retry}
                     </button>
                   </div>
                 ) : null}
@@ -199,14 +210,14 @@ export function RepositoryScansPanel(props: Props) {
                             className="btn-link btn-ghost"
                             href={`/scans/${scan.id}`}
                           >
-                            View details
+                            {m.nav.scan}
                           </Link>
                           {scan.state === 'succeeded' ? (
                             <Link
                               className="btn-link btn-primary"
                               href={`/?scanId=${scan.id}`}
                             >
-                              Investigate
+                              {m.nav.investigate}
                             </Link>
                           ) : null}
                         </div>
@@ -214,23 +225,21 @@ export function RepositoryScansPanel(props: Props) {
                     ))}
                   </ol>
                 ) : !props.scansLoading && !props.scansError ? (
-                  <p className="empty-state">
-                    No scans recorded for this repository yet. Run a scan above
-                    to produce a pinned snapshot.
-                  </p>
+                  <p className="empty-state">{m.repositories.noScans}</p>
                 ) : null}
               </section>
             </>
           ) : props.loadingRepositories ? (
             <p className="empty-state" role="status">
-              Loading indexed repositories…
+              {m.repositories.loadingRepos}
             </p>
           ) : (
             <div className="empty-workbench">
-              <p className="empty-state-lead">No repository selected</p>
+              <p className="empty-state-lead">
+                {m.repositories.selectRepoHeading}
+              </p>
               <p className="empty-state-body">
-                Select an indexed repository from the sidebar to inspect its
-                scan history and open published snapshots.
+                {m.repositories.selectRepoPrompt}
               </p>
             </div>
           )}

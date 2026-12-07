@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { PathsPanel } from './PathsPanel.tsx';
 import { SourcePanel } from './SourcePanel.tsx';
@@ -108,6 +109,7 @@ function formatCapabilityStatus(status: string): string {
 }
 
 export function MainRegion({ inert, headingRef, model }: Props) {
+  const { m } = useI18n();
   const root = model.selected;
   const traceCount =
     (model.graph?.graph.relations.length ?? 0) +
@@ -121,7 +123,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
       <div className="main-heading pane-header">
         <div className="main-heading-meta">
           <h2 id="workspace-heading" ref={headingRef} tabIndex={-1}>
-            Source and trace
+            {m.main.heading}
           </h2>
           {root ? (
             <p className="selected-symbol">
@@ -134,13 +136,13 @@ export function MainRegion({ inert, headingRef, model }: Props) {
               </code>
             </p>
           ) : (
-            <p className="muted">Choose a source-backed symbol to begin.</p>
+            <p className="muted">{m.main.chooseSymbolPrompt}</p>
           )}
         </div>
         <div
           className="view-tabs"
           role="tablist"
-          aria-label="Investigation view"
+          aria-label={m.main.viewTabsLabel}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
@@ -166,10 +168,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'source'}
             aria-controls="source-panel"
             tabIndex={model.activeView === 'source' ? 0 : -1}
-            title="Read verified source declaration and direct connections"
+            title={m.main.tipSource}
             onClick={() => model.onViewChange('source')}
           >
-            Source
+            {m.main.tabSource}
           </button>
           <button
             id="trace-tab"
@@ -178,10 +180,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'trace'}
             aria-controls="trace-panel"
             tabIndex={model.activeView === 'trace' ? 0 : -1}
-            title="Inspect direct callers, callees, references, and unknowns"
+            title={m.main.tipTrace}
             onClick={() => model.onViewChange('trace')}
           >
-            Trace
+            {m.main.tabTrace}
             {root && traceCount > 0 ? (
               <span className="tab-count" aria-hidden="true">
                 {traceCount}
@@ -195,10 +197,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'paths'}
             aria-controls="paths-panel"
             tabIndex={model.activeView === 'paths' ? 0 : -1}
-            title="Find multi-hop static call chains to another symbol"
+            title={m.main.tipPaths}
             onClick={() => model.onViewChange('paths')}
           >
-            Paths
+            {m.main.tabPaths}
           </button>
           <button
             id="tests-tab"
@@ -207,10 +209,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             aria-selected={model.activeView === 'tests'}
             aria-controls="tests-panel"
             tabIndex={model.activeView === 'tests' ? 0 : -1}
-            title="View static test files and tests referencing this symbol"
+            title={m.main.tipTests}
             onClick={() => model.onViewChange('tests')}
           >
-            Tests
+            {m.main.tabTests}
           </button>
           {model.ai.aiStatus.enabled ? (
             <button
@@ -220,10 +222,10 @@ export function MainRegion({ inert, headingRef, model }: Props) {
               aria-selected={model.activeView === 'notes'}
               aria-controls="notes-panel"
               tabIndex={model.activeView === 'notes' ? 0 : -1}
-              title="Draft evidence-bound static notes using AI"
+              title={m.main.tipNotes}
               onClick={() => model.onViewChange('notes')}
             >
-              Notes
+              {m.main.tabNotes}
             </button>
           ) : null}
         </div>
@@ -313,7 +315,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
 
           {model.session ? (
             <details className="session-coverage">
-              <summary>Snapshot coverage by capability</summary>
+              <summary>{m.main.snapshotCoverage}</summary>
               <ul>
                 {Object.entries(model.session.coverageByCapability).map(
                   ([capability, status]) => (

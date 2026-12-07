@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
 type Props = {
@@ -38,17 +39,14 @@ function edgePath(source: Point, target: Point): string {
 }
 
 export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <details
       className="trace-graph-disclosure"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
-        {open
-          ? 'Hide exact relationship diagram'
-          : 'Show exact relationship diagram'}
-      </summary>
+      <summary>{open ? m.trace.hideDiagram : m.trace.showDiagram}</summary>
       {open ? (
         <TraceDiagram
           graph={graph}
@@ -61,6 +59,7 @@ export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
 }
 
 function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
+  const { m, format } = useI18n();
   const symbols = graph.symbols;
   if (!symbols.length) return null;
   const positions = new Map<string, Point>();
@@ -83,11 +82,8 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
         className="trace-graph-section"
         aria-labelledby="trace-graph-heading"
       >
-        <h3 id="trace-graph-heading">Returned exact relationships</h3>
-        <p className="muted small">
-          No exact edges in this view. All returned entries are unresolved or
-          unsupported; inspect occurrence evidence below.
-        </p>
+        <h3 id="trace-graph-heading">{m.trace.diagramHeading}</h3>
+        <p className="muted small">{m.trace.diagramEmpty}</p>
       </section>
     );
   }
@@ -100,20 +96,19 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
     >
       <div className="trace-graph-header">
         <div>
-          <h3 id="trace-graph-heading">Returned exact relationships</h3>
-          <p className="muted small">
-            Only returned symbols and exact edges are plotted. Select any
-            non-root node to follow it.
-          </p>
+          <h3 id="trace-graph-heading">{m.trace.diagramHeading}</h3>
+          <p className="muted small">{m.trace.diagramSubtitle}</p>
         </div>
         <div className="trace-graph-legend" aria-hidden="true">
           <span className="legend-item legend-calls">CALLS</span>
           <span className="legend-item legend-references">REFERENCES</span>
-          <span className="legend-item legend-root">Active root</span>
+          <span className="legend-item legend-root">
+            {m.trace.diagramActiveRoot}
+          </span>
         </div>
       </div>
       <p className="trace-graph-scroll-hint muted small">
-        Scroll horizontally to view all diagram nodes.
+        {m.trace.diagramScrollHint}
       </p>
       <div
         className="trace-graph-scroll"
@@ -217,7 +212,11 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                 className={`trace-node${isRoot ? ' trace-node-root' : ''}${interactive ? ' trace-node-interactive' : ''}`}
                 role={interactive ? 'button' : undefined}
                 tabIndex={interactive ? 0 : undefined}
-                aria-label={interactive ? `Follow ${symbol.name}` : undefined}
+                aria-label={
+                  interactive
+                    ? format(m.trace.followSymbol, { name: symbol.name })
+                    : undefined
+                }
                 onClick={
                   interactive ? () => onFollowSymbol!(symbol) : undefined
                 }

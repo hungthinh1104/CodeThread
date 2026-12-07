@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BackendFileContentResponse } from '@codethread/contracts';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { ApiFailure, readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
 import { errorMessage } from './scoped-api.ts';
@@ -38,6 +39,7 @@ type Props = {
 };
 
 export function SourcePanel(props: Props) {
+  const { m, format } = useI18n();
   const { root, evidence, scope } = props;
   const [sourceMode, setSourceMode] = useState<'excerpt' | 'full'>('excerpt');
   const [fullFile, setFullFile] = useState<BackendFileContentResponse | null>(
@@ -174,24 +176,20 @@ export function SourcePanel(props: Props) {
     >
       {!root ? (
         <div className="empty-workbench">
-          <p className="empty-state-lead">No symbol selected</p>
-          <p className="empty-state-body">
-            Choose a repository and symbol in Explorer to read its verified
-            declaration, trace static <code>CALLS</code> and{' '}
-            <code>REFERENCES</code>, inspect paths, or browse static tests.
-          </p>
+          <p className="empty-state-lead">{m.source.noSymbolLead}</p>
+          <p className="empty-state-body">{m.source.noSymbolBody}</p>
         </div>
       ) : null}
       {root && props.evidenceLoading ? (
         <p className="status-line" role="status">
-          Loading verified source evidence…
+          {m.source.loadingEvidence}
         </p>
       ) : null}
       {root && props.evidenceError ? (
         <div className="notice error" role="alert">
           <span>{props.evidenceError}</span>
           <button type="button" onClick={props.onRetryEvidence}>
-            Retry evidence
+            {m.source.retryEvidence}
           </button>
         </div>
       ) : null}
@@ -201,8 +199,8 @@ export function SourcePanel(props: Props) {
             <div className="code-frame-title">
               <h3>
                 {sourceMode === 'full'
-                  ? 'Verified full source file'
-                  : 'Verified declaration excerpt'}
+                  ? m.source.verifiedFullFile
+                  : m.source.verifiedExcerpt}
               </h3>
               <code className="code-frame-path">
                 {declaration.filePath}:{declaration.evidence.range.start.line}
@@ -212,7 +210,7 @@ export function SourcePanel(props: Props) {
               <div
                 className="segmented-control"
                 role="group"
-                aria-label="Source view"
+                aria-label={m.source.sourceViewLabel}
               >
                 <button
                   type="button"
@@ -220,7 +218,7 @@ export function SourcePanel(props: Props) {
                   aria-pressed={sourceMode === 'excerpt'}
                   onClick={() => setSourceMode('excerpt')}
                 >
-                  Excerpt
+                  {m.source.excerpt}
                 </button>
                 <button
                   type="button"
@@ -229,7 +227,7 @@ export function SourcePanel(props: Props) {
                   disabled={!scope}
                   onClick={() => void openFullFile()}
                 >
-                  Full file
+                  {m.source.fullFile}
                 </button>
               </div>
               <button
@@ -243,21 +241,21 @@ export function SourcePanel(props: Props) {
                   )
                 }
               >
-                Inspect evidence
+                {m.source.inspectEvidence}
               </button>
             </div>
           </div>
           {sourceMode === 'full' ? (
             fullFileLoading ? (
               <p className="status-line" role="status">
-                Loading verified full source file…
+                {m.source.loadingFullFile}
               </p>
             ) : fullFileError ? (
               <div className="notice error" role="alert">
                 <span>{fullFileError}</span>
                 {fullFileRetryable ? (
                   <button type="button" onClick={() => void openFullFile()}>
-                    Retry file
+                    {m.source.retryFile}
                   </button>
                 ) : null}
               </div>
@@ -272,8 +270,11 @@ export function SourcePanel(props: Props) {
                 <div className="code-frame-footer">
                   <code className="hash">SHA-256 {fullFile.contentHash}</code>
                   <span className="caption">
-                    {fullFile.lineCount} lines · {fullFile.byteLength} bytes ·
-                    snapshot {root.snapshotId}
+                    {format(m.source.fullFileCaption, {
+                      lines: fullFile.lineCount,
+                      bytes: fullFile.byteLength,
+                      snapshot: root.snapshotId,
+                    })}
                   </span>
                 </div>
               </>
@@ -292,7 +293,9 @@ export function SourcePanel(props: Props) {
                   SHA-256 {declaration.evidence.contentHash}
                 </code>
                 <span className="caption">
-                  Verified excerpt · snapshot {root.snapshotId.slice(0, 8)}
+                  {format(m.source.excerptCaption, {
+                    snapshot: root.snapshotId.slice(0, 8),
+                  })}
                 </span>
               </div>
             </>
@@ -305,20 +308,24 @@ export function SourcePanel(props: Props) {
           aria-labelledby="source-connections-heading"
         >
           <div className="source-connections-header">
-            <h3 id="source-connections-heading">Direct connections</h3>
+            <h3 id="source-connections-heading">
+              {m.source.directConnections}
+            </h3>
             <button
               type="button"
               className="btn-subtle small-btn"
               onClick={props.onOpenTrace}
             >
-              Open in Trace
+              {m.source.openInTrace}
             </button>
           </div>
           {connections.hasAny ? (
             <div className="source-connections-groups">
               {connections.callers.length > 0 ? (
                 <div className="source-connections-row">
-                  <span className="source-connections-label">Called by</span>
+                  <span className="source-connections-label">
+                    {m.source.calledBy}
+                  </span>
                   <div className="source-connections-chips">
                     {connections.callers.slice(0, 6).map((sym) => (
                       <button
@@ -335,7 +342,9 @@ export function SourcePanel(props: Props) {
               ) : null}
               {connections.calls.length > 0 ? (
                 <div className="source-connections-row">
-                  <span className="source-connections-label">Calls</span>
+                  <span className="source-connections-label">
+                    {m.source.calls}
+                  </span>
                   <div className="source-connections-chips">
                     {connections.calls.slice(0, 8).map((sym) => (
                       <button
@@ -352,7 +361,9 @@ export function SourcePanel(props: Props) {
               ) : null}
               {connections.references.length > 0 ? (
                 <div className="source-connections-row">
-                  <span className="source-connections-label">References</span>
+                  <span className="source-connections-label">
+                    {m.source.references}
+                  </span>
                   <div className="source-connections-chips">
                     {connections.references.slice(0, 8).map((sym) => (
                       <button
@@ -369,23 +380,22 @@ export function SourcePanel(props: Props) {
               ) : null}
               {connections.nonExactCount > 0 ? (
                 <p className="source-connections-unknowns">
-                  {connections.nonExactCount} unresolved or unsupported
-                  observation(s) — inspect details in Trace.
+                  {format(m.source.unknownsNotice, {
+                    count: connections.nonExactCount,
+                  })}
                 </p>
               ) : null}
             </div>
           ) : (
             <p className="muted small source-connections-empty">
-              No direct relations in the current Trace filter. Open Trace to
-              include references or change direction.
+              {m.source.noDirectRelations}
             </p>
           )}
         </section>
       ) : null}
       {root && declaration?.status === 'unavailable' ? (
         <p className="notice warning" role="status">
-          Declaration evidence unavailable: {declaration.code}. Mutable worktree
-          source was not used.
+          {format(m.source.declarationUnavailable, { code: declaration.code })}
         </p>
       ) : null}
       {root ? (
@@ -396,19 +406,18 @@ export function SourcePanel(props: Props) {
             className="context-matches"
             aria-labelledby="context-matches-heading"
           >
-            <h3 id="context-matches-heading">Other compiler projects</h3>
-            <p className="muted small">
-              Locate this declaration in other compiler contexts within the same
-              scan.
-            </p>
+            <h3 id="context-matches-heading">
+              {m.source.otherCompilerProjects}
+            </h3>
+            <p className="muted small">{m.source.otherCompilerProjectsHint}</p>
             <button
               type="button"
               onClick={props.onFindContexts}
               disabled={props.contextSearchLoading}
             >
               {props.contextSearchLoading
-                ? 'Checking contexts…'
-                : 'Find matching project contexts'}
+                ? m.source.checkingContexts
+                : m.source.findMatchingContexts}
             </button>
             {props.contextSearchMessage ? (
               <p role="status">{props.contextSearchMessage}</p>
@@ -421,8 +430,10 @@ export function SourcePanel(props: Props) {
                       type="button"
                       onClick={() => props.onChooseContext(candidate)}
                     >
-                      Open {candidate.projectLabel} · snapshot{' '}
-                      {candidate.snapshotId}
+                      {format(m.source.openContextLabel, {
+                        label: candidate.projectLabel,
+                        snapshot: candidate.snapshotId,
+                      })}
                     </button>
                   </li>
                 ))}
@@ -431,19 +442,16 @@ export function SourcePanel(props: Props) {
           </section>
         ) : (
           <details className="source-secondary-disclosure">
-            <summary>Other compiler projects</summary>
-            <p className="muted small">
-              Locate this declaration in other compiler contexts within the same
-              scan.
-            </p>
+            <summary>{m.source.otherCompilerProjects}</summary>
+            <p className="muted small">{m.source.otherCompilerProjectsHint}</p>
             <button
               type="button"
               onClick={props.onFindContexts}
               disabled={props.contextSearchLoading}
             >
               {props.contextSearchLoading
-                ? 'Checking contexts…'
-                : 'Find matching project contexts'}
+                ? m.source.checkingContexts
+                : m.source.findMatchingContexts}
             </button>
           </details>
         )

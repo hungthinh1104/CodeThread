@@ -6,6 +6,7 @@ import type {
   ListTestsResponse,
   TestTrace,
 } from '@codethread/contracts';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import { errorMessage } from './scoped-api.ts';
 import { TestTraceDetail } from './TestTraceDetail.tsx';
@@ -39,6 +40,7 @@ export function TestsPanel({
   onSelectEvidence,
   onFollowSymbol,
 }: Props) {
+  const { m, format } = useI18n();
   const [filterText, setFilterText] = useState('');
   const [tests, setTests] = useState<ListTestsResponse | null>(null);
   const [testsLoading, setTestsLoading] = useState(false);
@@ -220,11 +222,7 @@ export function TestsPanel({
 
       {!scope ? (
         <div className="empty-workbench">
-          <p className="empty-state-lead">No project context selected</p>
-          <p className="empty-state-body">
-            Choose a ready compiler project context to inspect static Jest or
-            Vitest test traces.
-          </p>
+          <p className="empty-state-lead">{m.tests.selectPrompt}</p>
         </div>
       ) : (
         <>
@@ -234,11 +232,11 @@ export function TestsPanel({
               aria-labelledby="symbol-tests-heading"
             >
               <h3 id="symbol-tests-heading">
-                Tests referencing {selected.name}
+                {format(m.tests.referencingHeading, { name: selected.name })}
               </h3>
               {symbolTestsLoading ? (
                 <p className="status-line" role="status">
-                  Checking tests referencing {selected.name}…
+                  {format(m.tests.loadingSymbolTests, { name: selected.name })}
                 </p>
               ) : symbolTestsError ? (
                 <p className="notice error" role="alert">
@@ -280,9 +278,7 @@ export function TestsPanel({
                   ) : null}
                 </>
               ) : symbolTests ? (
-                <p className="muted small">
-                  No static test links to {selected.name} in this snapshot.
-                </p>
+                <p className="muted small">{m.tests.noReferencingTests}</p>
               ) : null}
             </section>
           ) : null}
@@ -292,7 +288,9 @@ export function TestsPanel({
             aria-labelledby="snapshot-tests-heading"
           >
             <div className="section-heading-row">
-              <h3 id="snapshot-tests-heading">Snapshot tests</h3>
+              <h3 id="snapshot-tests-heading">
+                {m.tests.snapshotTestsHeading}
+              </h3>
               <form
                 className="inline-filter-form"
                 onSubmit={(event) => {
@@ -304,7 +302,7 @@ export function TestsPanel({
                   type="search"
                   maxLength={256}
                   aria-label="Filter tests"
-                  placeholder="Filter by test or suite name"
+                  placeholder={m.tests.filterPlaceholder}
                   value={filterText}
                   onChange={(event) => setFilterText(event.target.value)}
                 />
@@ -320,7 +318,7 @@ export function TestsPanel({
 
             {testsLoading ? (
               <p className="status-line" role="status">
-                Loading static tests…
+                {m.tests.loadingTests}
               </p>
             ) : null}
             {testsError ? (
@@ -332,7 +330,7 @@ export function TestsPanel({
               <p className="muted small">
                 {filterText.trim()
                   ? `No static test matches “${filterText.trim()}”.`
-                  : 'No static Jest/Vitest tests in this project context. Run a new scan if this snapshot predates test extraction.'}
+                  : m.tests.noTestsFound}
               </p>
             ) : null}
             {tests && tests.items.length > 0 ? (

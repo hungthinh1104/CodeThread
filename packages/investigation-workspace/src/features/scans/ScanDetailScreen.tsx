@@ -15,6 +15,7 @@ import {
   type ScanRecord,
 } from '../shared/admin-api.ts';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { ScanStateBadge, useStandaloneTheme } from '../shared/StatusChrome.tsx';
 import { ScanArtifactsPanel } from './ScanArtifactsPanel.tsx';
 
@@ -43,6 +44,7 @@ function isScanActive(record: ScanRecord | null): boolean {
 }
 
 export function ScanDetailScreen({ scanId }: { scanId: string }) {
+  const { m } = useI18n();
   const { theme, setTheme } = useStandaloneTheme();
   const [scan, setScan] = useState<ScanRecord | null>(null);
   const [repoLabel, setRepoLabel] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
     <div className="page-shell admin-shell">
       <AppHeader
         screen="scan"
-        title="Scan Detail"
+        title={m.scan.screenTitle}
         activeScanId={scanId}
         context={
           scan ? (
@@ -321,7 +323,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
               disabled={scanLoading}
               onClick={handleManualRefresh}
             >
-              Refresh
+              {m.scan.refresh}
             </button>
             {isActiveState ? (
               <button
@@ -330,7 +332,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                 disabled={cancelPending}
                 onClick={() => void handleCancelScan()}
               >
-                {cancelPending ? 'Cancelling…' : 'Cancel scan'}
+                {cancelPending ? m.scan.cancelling : m.scan.cancelScan}
               </button>
             ) : null}
             {scan?.state === 'succeeded' ? (
@@ -338,7 +340,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                 className="btn-link btn-primary"
                 href={`/?scanId=${scan.id}`}
               >
-                Open in Investigate
+                {m.scan.openInInvestigate}
               </Link>
             ) : null}
           </>
@@ -351,17 +353,17 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
           aria-labelledby="scan-lifecycle-heading"
         >
           <div className="region-title pane-header">
-            <h2 id="scan-lifecycle-heading">Scan metadata</h2>
+            <h2 id="scan-lifecycle-heading">{m.scan.overviewHeading}</h2>
           </div>
           <div className="pane-body">
             {scanLoading && !scan ? (
-              <p role="status">Loading scan status…</p>
+              <p role="status">{m.scan.loadingScan}</p>
             ) : null}
             {scanError ? (
               <div className="notice error" role="alert">
                 <span>{scanError}</span>
                 <button type="button" onClick={handleManualRefresh}>
-                  Retry status check
+                  {m.common.retry}
                 </button>
               </div>
             ) : null}
@@ -486,9 +488,9 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
         summary={
           isActiveState
             ? pollPaused
-              ? 'Active scan · polling paused'
-              : 'Active scan · polling status'
-            : 'Scan record · immutable snapshot'
+              ? m.scan.statusPaused
+              : m.scan.statusPolling
+            : m.scan.statusComplete
         }
         theme={theme}
         onThemeChange={setTheme}

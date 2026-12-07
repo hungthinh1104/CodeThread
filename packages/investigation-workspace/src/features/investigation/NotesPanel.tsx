@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import { NotesResult } from './NotesResult.tsx';
 import { unwrapScoped, type ApiResponse } from './scoped-api.ts';
@@ -43,15 +44,20 @@ type Props = {
   onFollowSymbol: (symbol: CodeSymbol) => void;
 };
 
-const TASK_LABELS: Record<AiTaskKind, string> = {
-  explain_trace: 'Trace summary',
-  explain_path: 'Path walkthrough',
-  explain_unknowns: 'Unknowns and gaps',
-  suggest_next_steps: 'Next symbols',
-};
-
 export function NotesPanel(props: Props) {
+  const { m, format } = useI18n();
   const { aiStatus, root, scope, notes, graph } = props;
+  const taskLabels: Record<AiTaskKind, string> = {
+    explain_trace: m.notes.taskTrace,
+    explain_path: m.notes.taskPath,
+    explain_unknowns: m.notes.taskUnknowns,
+    suggest_next_steps: m.notes.taskNextSteps,
+  };
+  const directionLabels = {
+    outgoing: m.notes.scopeDirOutgoing,
+    incoming: m.notes.scopeDirIncoming,
+    both: m.notes.scopeDirBoth,
+  } as const;
   const [targetQuery, setTargetQuery] = useState('');
   const [candidates, setCandidates] = useState<CodeSymbol[]>([]);
   const [searching, setSearching] = useState(false);
@@ -123,15 +129,13 @@ export function NotesPanel(props: Props) {
       tabIndex={0}
     >
       {props.hidden ? null : !root || !scope ? (
-        <p className="empty-state">
-          Select a symbol in Explorer to draft evidence-bound static notes.
-        </p>
+        <p className="empty-state">{m.notes.selectPrompt}</p>
       ) : (
         <>
           <div className="notes-toolbar">
             <div className="notes-controls">
               <div className="filter-direction">
-                <label htmlFor="ai-task-select">Focus</label>
+                <label htmlFor="ai-task-select">{m.notes.focus}</label>
                 <select
                   id="ai-task-select"
                   value={props.task}
@@ -140,16 +144,16 @@ export function NotesPanel(props: Props) {
                   }
                   disabled={props.loading}
                 >
-                  {(Object.keys(TASK_LABELS) as AiTaskKind[]).map((kind) => (
+                  {(Object.keys(taskLabels) as AiTaskKind[]).map((kind) => (
                     <option key={kind} value={kind}>
-                      {TASK_LABELS[kind]}
+                      {taskLabels[kind]}
                     </option>
                   ))}
                 </select>
               </div>
               {props.task === 'explain_path' ? (
                 <div className="filter-direction">
-                  <label htmlFor="ai-path-depth">Depth</label>
+                  <label htmlFor="ai-path-depth">{m.notes.depth}</label>
                   <select
                     id="ai-path-depth"
                     value={props.pathDepth}
@@ -160,7 +164,10 @@ export function NotesPanel(props: Props) {
                   >
                     {[1, 2, 3, 4, 5].map((value) => (
                       <option key={value} value={value}>
-                        {value} {value === 1 ? 'hop' : 'hops'}
+                        {format(
+                          value === 1 ? m.paths.hopSingular : m.paths.hopPlural,
+                          { count: value },
+                        )}
                       </option>
                     ))}
                   </select>
@@ -172,7 +179,7 @@ export function NotesPanel(props: Props) {
                 disabled={!canDraft}
                 onClick={props.onDraft}
               >
-                {props.loading ? 'Drafting…' : 'Draft notes'}
+                {props.loading ? m.notes.drafting : m.notes.draftNotes}
               </button>
               {props.loading && props.onCancel ? (
                 <button
@@ -180,19 +187,24 @@ export function NotesPanel(props: Props) {
                   type="button"
                   onClick={props.onCancel}
                 >
-                  Cancel
+                  {m.common.cancel}
                 </button>
               ) : null}
             </div>
             <div className="notes-toolbar-meta">
               {props.task !== 'explain_path' ? (
                 <span className="notes-scope-meta">
-                  Scope: {props.direction} · {filterKindsLabel}
+                  {format(m.notes.scopeLabel, {
+                    direction: directionLabels[props.direction],
+                    kinds: filterKindsLabel,
+                  })}
                 </span>
               ) : null}
               <span className="notes-provider-tag">
-                {aiStatus.locality === 'remote' ? 'Remote' : 'Local'} ·{' '}
-                <code>{aiStatus.model}</code>
+                {aiStatus.locality === 'remote'
+                  ? m.notes.localityRemote
+                  : m.notes.localityLocal}{' '}
+                · <code>{aiStatus.model}</code>
               </span>
             </div>
           </div>
@@ -201,8 +213,10 @@ export function NotesPanel(props: Props) {
             props.pathTarget && !pickerOpen ? (
               <div className="notes-target-bar">
                 <p className="muted small notes-target-summary">
-                  Path from <strong>{root.name}</strong> to{' '}
-                  <strong>{props.pathTarget.name}</strong>{' '}
+                  {format(m.notes.pathFromTo, {
+                    from: root.name,
+                    to: props.pathTarget.name,
+                  })}{' '}
                   <code>
                     {props.pathTarget.filePath}:
                     {props.pathTarget.range.start.line}
@@ -214,14 +228,14 @@ export function NotesPanel(props: Props) {
                   disabled={props.loading}
                   onClick={() => setPickerOpen(true)}
                 >
-                  Change target
+                  {m.notes.changeTarget}
                 </button>
               </div>
             ) : (
               <div className="notes-path-picker">
                 <div className="notes-target-bar">
                   <label className="field-label" htmlFor="ai-path-target">
-                    Target symbol from {root.name}
+                    {format(m.notes.targetFrom, { name: root.name })}
                   </label>
                   {props.pathTarget ? (
                     <button
@@ -232,7 +246,7 @@ export function NotesPanel(props: Props) {
                         setTargetQuery('');
                       }}
                     >
-                      Done
+                      {m.common.done}
                     </button>
                   ) : null}
                 </div>
@@ -242,14 +256,15 @@ export function NotesPanel(props: Props) {
                   onChange={(event) =>
                     setTargetQuery(event.currentTarget.value)
                   }
-                  placeholder="Filter target symbol in active project…"
+                  placeholder={m.notes.filterPlaceholder}
                   maxLength={256}
                   autoComplete="off"
                   disabled={props.loading}
                 />
                 {props.pathTarget ? (
                   <p className="muted small paths-selection-note">
-                    Target: <strong>{props.pathTarget.name}</strong>{' '}
+                    {m.notes.targetLabel}{' '}
+                    <strong>{props.pathTarget.name}</strong>{' '}
                     <code>
                       {props.pathTarget.filePath}:
                       {props.pathTarget.range.start.line}
@@ -293,8 +308,9 @@ export function NotesPanel(props: Props) {
 
           {props.loading ? (
             <p className="status-line" role="status">
-              Synthesizing and verifying citations against snapshot{' '}
-              <code>{scope.snapshotId.slice(0, 8)}</code>…
+              {format(m.notes.synthesizing, {
+                snapshot: scope.snapshotId.slice(0, 8),
+              })}
             </p>
           ) : null}
 
@@ -305,7 +321,7 @@ export function NotesPanel(props: Props) {
               </span>
               {props.error.retryable ? (
                 <button type="button" onClick={props.onDraft}>
-                  Retry notes
+                  {m.notes.retryNotes}
                 </button>
               ) : null}
             </div>
@@ -313,14 +329,12 @@ export function NotesPanel(props: Props) {
 
           {!notes && !props.loading && !props.error ? (
             <div className="empty-workbench">
-              <p className="empty-state-lead">No generated notes yet</p>
+              <p className="empty-state-lead">{m.notes.emptyLead}</p>
               <p className="empty-state-body">
                 {aiStatus.locality === 'remote'
-                  ? `Drafting sends redacted snapshot excerpts to ${aiStatus.model}. `
+                  ? format(m.notes.remoteNotice, { model: aiStatus.model })
                   : ''}
-                Every claim is checked against verified snapshot IDs before
-                display. Select any citation to inspect its SHA-256 excerpt in
-                Evidence.
+                {m.notes.emptyBody}
               </p>
             </div>
           ) : null}

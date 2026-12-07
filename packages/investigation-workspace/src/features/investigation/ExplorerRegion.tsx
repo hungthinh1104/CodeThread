@@ -1,4 +1,5 @@
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { ContextSection } from './ContextSection.tsx';
 import type {
   FilePage,
@@ -64,6 +65,7 @@ export function ExplorerRegion({
   onResetWidth,
   model,
 }: Props) {
+  const { m, format } = useI18n();
   const { search } = model;
   return (
     <aside
@@ -73,7 +75,7 @@ export function ExplorerRegion({
     >
       <div className="region-title pane-header">
         <div className="pane-header-text">
-          <h2 id="explorer-heading">Explorer</h2>
+          <h2 id="explorer-heading">{m.explorer.heading}</h2>
         </div>
         {!compact ? (
           <button
@@ -82,14 +84,14 @@ export function ExplorerRegion({
             type="button"
             aria-expanded={!collapsed}
             aria-label={
-              collapsed ? 'Expand explorer pane' : 'Collapse explorer pane'
+              collapsed ? m.explorer.expandTitle : m.explorer.collapseTitle
             }
             title={
-              collapsed ? 'Expand explorer pane' : 'Collapse explorer pane'
+              collapsed ? m.explorer.expandTitle : m.explorer.collapseTitle
             }
             onClick={onToggleCollapse}
           >
-            {collapsed ? 'Explorer' : 'Collapse'}
+            {collapsed ? m.explorer.heading : m.common.collapse}
           </button>
         ) : null}
       </div>
@@ -106,9 +108,9 @@ export function ExplorerRegion({
 
         <section className="explorer-section" aria-labelledby="search-heading">
           <div className="search-header-row">
-            <h3 id="search-heading">Find a symbol</h3>
+            <h3 id="search-heading">{m.explorer.findSymbol}</h3>
             <label className="scope-inline-label" htmlFor="search-mode">
-              Search scope
+              {m.explorer.searchScope}
             </label>
             <select
               id="search-mode"
@@ -121,12 +123,12 @@ export function ExplorerRegion({
               }
               disabled={!model.searchEnabled}
             >
-              <option value="project">Selected project</option>
-              <option value="repository">Repository catalog</option>
+              <option value="project">{m.explorer.scopeProject}</option>
+              <option value="repository">{m.explorer.scopeRepository}</option>
             </select>
           </div>
           <label className="field-label" htmlFor="symbol-query">
-            Name or source path
+            {m.explorer.nameOrPath}
           </label>
           <div className="search-input-wrap">
             <input
@@ -135,7 +137,7 @@ export function ExplorerRegion({
               onChange={(event) =>
                 model.onSearchQueryChange(event.currentTarget.value)
               }
-              placeholder="Filter by function, method, or file…"
+              placeholder={m.explorer.searchPlaceholder}
               maxLength={256}
               autoComplete="off"
               disabled={!model.searchEnabled}
@@ -144,30 +146,30 @@ export function ExplorerRegion({
               <button
                 className="search-clear"
                 type="button"
-                aria-label="Clear symbol search"
+                aria-label={m.explorer.clearSearch}
                 onClick={() => {
                   model.onSearchQueryChange('');
                   document.getElementById('symbol-query')?.focus();
                 }}
               >
-                Clear
+                {m.common.clear}
               </button>
             ) : null}
           </div>
           <div className="result-heading" aria-live="polite">
             {model.searchLoading
-              ? 'Searching the pinned snapshot…'
+              ? m.explorer.searchingSnapshot
               : model.searchError
-                ? 'Symbol search failed'
+                ? m.explorer.searchFailed
                 : !model.searchEnabled
-                  ? 'Select a project context to search'
-                  : `${search.total} matching symbols`}
+                  ? m.explorer.selectProjectToSearch
+                  : format(m.explorer.matchingSymbols, { count: search.total })}
           </div>
           {model.searchError ? (
             <div className="notice error" role="alert">
               <span>{model.searchError}</span>
               <button type="button" onClick={model.onRetrySearch}>
-                Retry symbol search
+                {m.explorer.retrySearch}
               </button>
             </div>
           ) : null}
@@ -205,10 +207,10 @@ export function ExplorerRegion({
           ) : model.searchEnabled &&
             !model.searchLoading &&
             !model.searchError ? (
-            <p className="muted small">No symbols on this page match.</p>
+            <p className="muted small">{m.explorer.noSymbolsMatch}</p>
           ) : null}
           {model.searchEnabled || search.total > 0 || search.offset > 0 ? (
-            <nav className="pager" aria-label="Symbol search pages">
+            <nav className="pager" aria-label={m.explorer.symbolPages}>
               <button
                 type="button"
                 onClick={() =>
@@ -216,12 +218,19 @@ export function ExplorerRegion({
                 }
                 disabled={search.offset === 0 || model.searchLoading}
               >
-                Previous
+                {m.common.previous}
               </button>
               <span>
                 {search.total === 0
-                  ? '0 results'
-                  : `${search.offset + 1}–${Math.min(search.offset + search.items.length, search.total)} of ${search.total}`}
+                  ? m.explorer.zeroResults
+                  : format(m.explorer.pageRange, {
+                      start: search.offset + 1,
+                      end: Math.min(
+                        search.offset + search.items.length,
+                        search.total,
+                      ),
+                      total: search.total,
+                    })}
               </span>
               <button
                 type="button"
@@ -230,7 +239,7 @@ export function ExplorerRegion({
                 }
                 disabled={search.nextOffset === null || model.searchLoading}
               >
-                Next
+                {m.common.next}
               </button>
             </nav>
           ) : null}
@@ -238,20 +247,24 @@ export function ExplorerRegion({
 
         <section className="explorer-section" aria-labelledby="files-heading">
           <div className="section-heading-row">
-            <h3 id="files-heading">Source inventory</h3>
-            {model.files ? <span>{model.files.total} files</span> : null}
+            <h3 id="files-heading">{m.explorer.sourceInventory}</h3>
+            {model.files ? (
+              <span>
+                {format(m.explorer.filesCount, { count: model.files.total })}
+              </span>
+            ) : null}
           </div>
           {model.filesLoading ? (
-            <p role="status">Loading file inventory…</p>
+            <p role="status">{m.explorer.loadingFiles}</p>
           ) : null}
           {model.filesError ? (
             <div className="notice error" role="alert">
               <span>
                 {model.filesError}
-                {model.files ? ' Showing the previously loaded page.' : ''}
+                {model.files ? m.explorer.showingPreviousPage : ''}
               </span>
               <button type="button" onClick={model.onRetryFiles}>
-                Retry file inventory
+                {m.explorer.retryFiles}
               </button>
             </div>
           ) : null}
@@ -280,7 +293,7 @@ export function ExplorerRegion({
             </p>
           ) : null}
           {model.files ? (
-            <nav className="pager" aria-label="Source inventory pages">
+            <nav className="pager" aria-label={m.explorer.filePages}>
               <button
                 type="button"
                 onClick={() =>
@@ -288,12 +301,19 @@ export function ExplorerRegion({
                 }
                 disabled={model.files.offset === 0 || model.filesLoading}
               >
-                Previous
+                {m.common.previous}
               </button>
               <span>
                 {model.files.total === 0
-                  ? '0 inventory entries'
-                  : `${model.files.offset + 1}–${Math.min(model.files.offset + model.files.items.length, model.files.total)} of ${model.files.total}`}
+                  ? m.explorer.zeroResults
+                  : format(m.explorer.pageRange, {
+                      start: model.files.offset + 1,
+                      end: Math.min(
+                        model.files.offset + model.files.items.length,
+                        model.files.total,
+                      ),
+                      total: model.files.total,
+                    })}
               </span>
               <button
                 type="button"
@@ -304,12 +324,12 @@ export function ExplorerRegion({
                 }
                 disabled={model.files.nextOffset === null || model.filesLoading}
               >
-                Next
+                {m.common.next}
               </button>
             </nav>
           ) : null}
           <p className="muted small inventory-note">
-            Select a symbol to view verified source.
+            {m.explorer.selectSymbolPrompt}
           </p>
         </section>
         {model.notice ? (
@@ -322,7 +342,7 @@ export function ExplorerRegion({
             <span>{model.error}</span>
             {model.errorRetryable ? (
               <button type="button" onClick={model.onRetryWorkspace}>
-                Retry workspace request
+                {m.explorer.retryWorkspace}
               </button>
             ) : null}
           </div>

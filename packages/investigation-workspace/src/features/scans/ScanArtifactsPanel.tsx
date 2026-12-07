@@ -5,6 +5,7 @@ import type {
   ScanProjectRecord,
   ScanRecord,
 } from '../shared/admin-api.ts';
+import { useI18n } from '../shared/i18n/index.tsx';
 
 type Props = {
   scan: ScanRecord | null;
@@ -26,6 +27,7 @@ type Props = {
 };
 
 export function ScanArtifactsPanel(props: Props) {
+  const { m, format } = useI18n();
   const { scan, isActiveState } = props;
   const [fileFilter, setFileFilter] = useState('');
   useEffect(() => {
@@ -44,7 +46,7 @@ export function ScanArtifactsPanel(props: Props) {
     >
       <div className="main-heading pane-header">
         <div className="main-heading-meta">
-          <h2 id="scan-artifacts-heading">Scan output</h2>
+          <h2 id="scan-artifacts-heading">{m.scan.artifactsHeading}</h2>
         </div>
         <div
           className="view-tabs"
@@ -67,7 +69,7 @@ export function ScanArtifactsPanel(props: Props) {
             tabIndex={props.activeTab === 'projects' ? 0 : -1}
             onClick={() => props.onTabChange('projects')}
           >
-            Projects ({props.projects.length})
+            {format(m.scan.tabProjects, { count: props.projects.length })}
           </button>
           <button
             id="scan-files-tab"
@@ -78,7 +80,7 @@ export function ScanArtifactsPanel(props: Props) {
             tabIndex={props.activeTab === 'files' ? 0 : -1}
             onClick={() => props.onTabChange('files')}
           >
-            Files ({props.files?.total ?? 0})
+            {format(m.scan.tabFiles, { count: props.files?.total ?? 0 })}
           </button>
         </div>
       </div>
@@ -93,14 +95,14 @@ export function ScanArtifactsPanel(props: Props) {
             >
               {props.projectsLoading ? (
                 <p className="status-line" role="status">
-                  Loading project contexts…
+                  {m.common.loading}
                 </p>
               ) : null}
               {props.projectsError ? (
                 <div className="notice error" role="alert">
                   <span>{props.projectsError}</span>
                   <button type="button" onClick={props.onRetryProjects}>
-                    Retry projects
+                    {m.common.retry}
                   </button>
                 </div>
               ) : null}
@@ -152,7 +154,7 @@ export function ScanArtifactsPanel(props: Props) {
                             className="btn-link btn-primary"
                             href={`/?scanId=${scan.id}&projectId=${encodeURIComponent(project.project_id)}`}
                           >
-                            Open context
+                            {m.scan.openContext}
                           </Link>
                         </div>
                       ) : null}
@@ -163,13 +165,13 @@ export function ScanArtifactsPanel(props: Props) {
                 <p className="empty-state">
                   {!scan
                     ? props.scanLoading
-                      ? 'Loading scan details…'
+                      ? m.scan.loadingScan
                       : props.scanError
                         ? 'Scan metadata could not be loaded. Retry the status check to inspect project contexts.'
                         : 'No scan selected.'
                     : isActiveState
-                      ? 'Project contexts will appear once the scan completes.'
-                      : 'No project contexts were recorded for this scan.'}
+                      ? m.scan.noProjectsActive
+                      : m.scan.noProjectsDone}
                 </p>
               ) : null}
             </section>
@@ -181,14 +183,14 @@ export function ScanArtifactsPanel(props: Props) {
             >
               {props.filesLoading ? (
                 <p className="status-line" role="status">
-                  Loading input files…
+                  {m.scan.loadingFiles}
                 </p>
               ) : null}
               {props.filesError ? (
                 <div className="notice error" role="alert">
                   <span>{props.filesError}</span>
                   <button type="button" onClick={props.onRetryFiles}>
-                    Retry files
+                    {m.scan.retryFiles}
                   </button>
                 </div>
               ) : null}
@@ -201,7 +203,7 @@ export function ScanArtifactsPanel(props: Props) {
                     <input
                       id="scan-file-filter"
                       type="search"
-                      placeholder="Filter files on this page by path…"
+                      placeholder={m.scan.filterFilesPlaceholder}
                       value={fileFilter}
                       onChange={(event) =>
                         setFileFilter(event.currentTarget.value)
@@ -209,8 +211,10 @@ export function ScanArtifactsPanel(props: Props) {
                     />
                     {normalizedFilter ? (
                       <span className="muted small">
-                        {visibleFiles.length} of {props.files.items.length} on
-                        page
+                        {format(m.scan.onPageCount, {
+                          visible: visibleFiles.length,
+                          total: props.files.items.length,
+                        })}
                       </span>
                     ) : null}
                   </div>
@@ -244,15 +248,17 @@ export function ScanArtifactsPanel(props: Props) {
                         props.onFilesPage(Math.max(0, props.filesOffset - 50))
                       }
                     >
-                      Previous
+                      {m.common.previous}
                     </button>
                     <span>
-                      {props.filesOffset + 1}–
-                      {Math.min(
-                        props.filesOffset + props.files.items.length,
-                        props.files.total,
-                      )}{' '}
-                      of {props.files.total}
+                      {format(m.explorer.pageRange, {
+                        start: props.filesOffset + 1,
+                        end: Math.min(
+                          props.filesOffset + props.files.items.length,
+                          props.files.total,
+                        ),
+                        total: props.files.total,
+                      })}
                     </span>
                     <button
                       type="button"
@@ -265,7 +271,7 @@ export function ScanArtifactsPanel(props: Props) {
                         )
                       }
                     >
-                      Next
+                      {m.common.next}
                     </button>
                   </nav>
                 </>
@@ -273,7 +279,7 @@ export function ScanArtifactsPanel(props: Props) {
                 <p className="empty-state">
                   {!scan
                     ? props.scanLoading
-                      ? 'Loading scan details…'
+                      ? m.scan.loadingScan
                       : props.scanError
                         ? 'Scan metadata could not be loaded. Retry the status check to inspect input files.'
                         : 'No scan selected.'
