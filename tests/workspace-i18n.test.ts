@@ -199,6 +199,18 @@ describe('workspace i18n switcher (EN / VI)', () => {
       expect(pathsText).toContain('Độ sâu tối đa');
       expect(pathsText).toContain('Tìm đường dẫn');
 
+      // Verify Folder Tree mode in Source inventory (Thư mục)
+      const inventory = page.getByRole('region', { name: 'Danh sách file' });
+      await inventory
+        .getByRole('button', { name: 'Thư mục', exact: true })
+        .click();
+      await inventory.locator('.folder-tree').waitFor();
+      await inventory
+        .getByRole('button', { name: /Lọc symbol trong thư mục/ })
+        .first()
+        .click();
+      expect(await page.locator('#symbol-query').inputValue()).toBe('src/');
+
       // Reload and confirm Vietnamese persists via localStorage
       await page.reload();
       await page.locator('#explorer-heading').waitFor();
@@ -207,7 +219,7 @@ describe('workspace i18n switcher (EN / VI)', () => {
         'Khám phá',
       );
 
-      // Navigate to /repositories and confirm Vietnamese persists there too
+      // Navigate to /repositories and confirm Vietnamese Clone/Pull/Subfolder controls render
       await page.locator('#nav-repositories').click();
       await page.locator('#intake-heading').waitFor();
       expect(await page.locator('#intake-heading').innerText()).toBe(
@@ -216,6 +228,14 @@ describe('workspace i18n switcher (EN / VI)', () => {
       expect(await page.locator('#register-repo-heading').innerText()).toBe(
         'Đăng ký kho mã',
       );
+      await page
+        .getByRole('button', { name: 'Clone từ Git URL', exact: true })
+        .click();
+      await page.locator('#repo-remote-input').waitFor();
+      await page
+        .getByRole('button', { name: 'Pull từ Git', exact: true })
+        .waitFor();
+      await page.locator('#scan-scope-input').waitFor();
 
       // Switch back to English and verify restoration
       await page

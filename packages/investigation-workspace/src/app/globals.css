@@ -1257,6 +1257,125 @@ pre {
   margin-top: 8px;
 }
 
+.file-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.folder-tree {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--ct-border);
+  border-radius: var(--ct-radius-md);
+  background: var(--ct-surface);
+  padding: 4px;
+}
+
+.folder-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.folder-tree-branch > .folder-tree-list {
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--ct-border);
+}
+
+.folder-tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.folder-toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--ct-radius-sm);
+  background: transparent;
+  color: var(--ct-ink);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-toggle-btn:hover {
+  background: var(--ct-hover);
+}
+
+.folder-chevron {
+  color: var(--ct-muted);
+  font-size: 0.72rem;
+  flex-shrink: 0;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  color: var(--ct-ink);
+}
+
+.folder-count {
+  margin-left: auto;
+  color: var(--ct-muted);
+  font-size: 0.69rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-filter-btn {
+  padding: 2px 6px;
+  min-height: 22px;
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+.folder-file-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--ct-radius-sm);
+  background: transparent;
+  color: var(--ct-ink);
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.74rem;
+}
+
+.folder-file-btn:hover {
+  background: var(--ct-hover);
+}
+
+.folder-file-btn code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.73rem;
+}
+
+.repo-intake-tabs {
+  margin-bottom: 10px;
+}
+
+.scan-scope-field {
+  margin-top: 8px;
+  display: grid;
+  gap: 4px;
+}
+
 .code-frame-footer {
   display: grid;
   gap: 3px;

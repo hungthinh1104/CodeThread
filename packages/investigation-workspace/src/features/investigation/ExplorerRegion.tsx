@@ -1,6 +1,7 @@
-import type { KeyboardEvent, PointerEvent } from 'react';
+import { useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { ContextSection } from './ContextSection.tsx';
+import { FileTree } from './FileTree.tsx';
 import type {
   FilePage,
   ProjectContexts,
@@ -66,6 +67,7 @@ export function ExplorerRegion({
   model,
 }: Props) {
   const { m, format } = useI18n();
+  const [fileView, setFileView] = useState<'list' | 'folders'>('list');
   const { search } = model;
   return (
     <aside
@@ -249,9 +251,35 @@ export function ExplorerRegion({
           <div className="section-heading-row">
             <h3 id="files-heading">{m.explorer.sourceInventory}</h3>
             {model.files ? (
-              <span>
-                {format(m.explorer.filesCount, { count: model.files.total })}
-              </span>
+              <div className="file-view-switch">
+                <span>
+                  {format(m.explorer.filesCount, { count: model.files.total })}
+                </span>
+                {model.files.items.length > 0 ? (
+                  <div
+                    className="segmented-control"
+                    role="group"
+                    aria-label={m.explorer.fileViewLabel}
+                  >
+                    <button
+                      type="button"
+                      className={`segment-btn${fileView === 'list' ? ' is-active' : ''}`}
+                      aria-pressed={fileView === 'list'}
+                      onClick={() => setFileView('list')}
+                    >
+                      {m.explorer.viewList}
+                    </button>
+                    <button
+                      type="button"
+                      className={`segment-btn${fileView === 'folders' ? ' is-active' : ''}`}
+                      aria-pressed={fileView === 'folders'}
+                      onClick={() => setFileView('folders')}
+                    >
+                      {m.explorer.viewFolders}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </div>
           {model.filesLoading ? (
@@ -269,28 +297,39 @@ export function ExplorerRegion({
             </div>
           ) : null}
           {model.files?.items.length ? (
-            <ul className="file-list">
-              {model.files.items.map((file) => (
-                <li key={file.path}>
-                  <button
-                    type="button"
-                    onClick={() => model.onChooseFile(file)}
-                  >
-                    <code>{file.path}</code>
-                    <span className={`status-text status-${file.status}`}>
-                      {file.status === 'analyzed'
-                        ? m.explorer.statusAnalyzed
-                        : file.status === 'not_analyzed'
-                          ? m.explorer.statusNotAnalyzed
-                          : file.status.replace('_', ' ')}
-                    </span>
-                    {file.analysisReason ? (
-                      <span>{file.analysisReason}</span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            fileView === 'folders' ? (
+              <FileTree
+                items={model.files.items}
+                onChooseFile={model.onChooseFile}
+                onFilterFolder={(folderPath) => {
+                  model.onSearchQueryChange(folderPath);
+                  document.getElementById('symbol-query')?.focus();
+                }}
+              />
+            ) : (
+              <ul className="file-list">
+                {model.files.items.map((file) => (
+                  <li key={file.path}>
+                    <button
+                      type="button"
+                      onClick={() => model.onChooseFile(file)}
+                    >
+                      <code>{file.path}</code>
+                      <span className={`status-text status-${file.status}`}>
+                        {file.status === 'analyzed'
+                          ? m.explorer.statusAnalyzed
+                          : file.status === 'not_analyzed'
+                            ? m.explorer.statusNotAnalyzed
+                            : file.status.replace('_', ' ')}
+                      </span>
+                      {file.analysisReason ? (
+                        <span>{file.analysisReason}</span>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
           ) : model.files && !model.files.items.length ? (
             <p className="muted small">
               No files are present in this inventory.

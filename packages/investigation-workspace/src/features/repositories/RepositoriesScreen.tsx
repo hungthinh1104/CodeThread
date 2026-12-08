@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import type { RepositoryItem } from '../investigation/types.ts';
 import {
+  cloneAdminRepository,
   listAdminRepositories,
+  pullAdminRepository,
   queueRepositoryScan,
   readHealth,
   readRepositoryScans,
@@ -31,12 +33,19 @@ export function RepositoriesScreen() {
   const [scansLoading, setScansLoading] = useState(false);
   const [scansError, setScansError] = useState<string | null>(null);
 
+  const [intakeMode, setIntakeMode] = useState<'local' | 'clone'>('local');
   const [locatorInput, setLocatorInput] = useState('');
+  const [remoteUrlInput, setRemoteUrlInput] = useState('');
+  const [cloneNameInput, setCloneNameInput] = useState('');
   const [registerPending, setRegisterPending] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
+  const [registerNotice, setRegisterNotice] = useState<string | null>(null);
   const [scanPending, setScanPending] = useState(false);
   const [scanSubmitError, setScanSubmitError] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
+  const [pullPending, setPullPending] = useState(false);
+  const [pullNotice, setPullNotice] = useState<string | null>(null);
+  const [pullError, setPullError] = useState<string | null>(null);
 
   const listGeneration = useRef(0);
   const scanListGeneration = useRef(0);
@@ -110,6 +119,8 @@ export function RepositoriesScreen() {
     setScansError(null);
     setScanNotice(null);
     setScanSubmitError(null);
+    setPullNotice(null);
+    setPullError(null);
     if (!selectedRepoId) {
       setScansLoading(false);
       return;
@@ -125,6 +136,7 @@ export function RepositoriesScreen() {
     if (!trimmed) return;
     setRegisterPending(true);
     setRegisterError(null);
+    setRegisterNotice(null);
     try {
       const { repository } = await registerAdminRepository(trimmed);
       setLocatorInput('');
@@ -136,12 +148,69 @@ export function RepositoriesScreen() {
     }
   }
 
-  async function handleQueueScan(repoId: string, revision: string) {
+  async function handleCloneRepository(event: React.FormEvent) {
+    event.preventDefault();
+    const url = remoteUrlInput.trim();
+    if (!url) return;
+    setRegisterPending(true);
+    setRegisterError(null);
+    setRegisterNotice(null);
+    try {
+      const { repository, commitId } = await cloneAdminRepository(
+        url,
+        cloneNameInput.trim() || undefined,
+      );
+      setRemoteUrlInput('');
+      setCloneNameInput('');
+      setRegisterNotice(
+        format(m.repositories.clonedNotice, { commit: commitId.slice(0, 10) }),
+      );
+      await refreshAll(repository.id);
+    } catch (error) {
+      setRegisterError(errorMessage(error));
+    } finally {
+      setRegisterPending(false);
+    }
+  }
+
+  async function handlePullRepository(repoId: string) {
+    setPullPending(true);
+    setPullNotice(null);
+    setPullError(null);
+    try {
+      const { pull } = await pullAdminRepository(repoId);
+      if (selectedRepoIdRef.current !== repoId) return;
+      const shortCommit = pull.remoteHead.slice(0, 10);
+      setPullNotice(
+        !pull.updated
+          ? format(m.repositories.pullUpToDate, { commit: shortCommit })
+          : pull.fastForwarded
+            ? format(m.repositories.pullUpdated, { commit: shortCommit })
+            : format(m.repositories.pullFetched, { commit: shortCommit }),
+      );
+    } catch (error) {
+      if (selectedRepoIdRef.current === repoId) {
+        setPullError(errorMessage(error));
+      }
+    } finally {
+      setPullPending(false);
+    }
+  }
+
+  async function handleQueueScan(
+    repoId: string,
+    revision: string,
+    pathPrefixes?: readonly string[],
+  ) {
     setScanPending(true);
     setScanSubmitError(null);
     setScanNotice(null);
     try {
-      const { scan } = await queueRepositoryScan(repoId, revision);
+      const { scan } = await queueRepositoryScan(
+        repoId,
+        revision,
+        pathPrefixes,
+      );
       if (selectedRepoIdRef.current === repoId) {
         setScanNotice(`Queued scan ${scan.id.slice(0, 8)} (${scan.state})`);
         await Promise.all([loadScans(repoId), refreshAll()]);
@@ -196,32 +265,106 @@ export function RepositoriesScreen() {
               <h3 id="register-repo-heading">
                 {m.repositories.registerHeading}
               </h3>
-              <form
-                className="stack-form"
-                onSubmit={(event) => void handleRegisterRepository(event)}
+              <div
+                className="segmented-control repo-intake-tabs"
+                role="group"
+                aria-label={m.repositories.registerHeading}
               >
-                <label className="field-label" htmlFor="repo-locator-input">
-                  {m.repositories.locatorLabel}
-                </label>
-                <input
-                  id="repo-locator-input"
-                  type="text"
-                  maxLength={4096}
-                  placeholder={m.repositories.locatorPlaceholder}
-                  value={locatorInput}
-                  onChange={(event) => setLocatorInput(event.target.value)}
-                  disabled={registerPending}
-                />
                 <button
-                  className="btn-primary"
-                  type="submit"
-                  disabled={registerPending || !locatorInput.trim()}
+                  type="button"
+                  className={`segment-btn${intakeMode === 'local' ? ' is-active' : ''}`}
+                  aria-pressed={intakeMode === 'local'}
+                  onClick={() => {
+                    setIntakeMode('local');
+                    setRegisterError(null);
+                  }}
                 >
-                  {registerPending
-                    ? m.repositories.registering
-                    : m.repositories.registerBtn}
+                  {m.repositories.tabLocal}
                 </button>
-              </form>
+                <button
+                  type="button"
+                  className={`segment-btn${intakeMode === 'clone' ? ' is-active' : ''}`}
+                  aria-pressed={intakeMode === 'clone'}
+                  onClick={() => {
+                    setIntakeMode('clone');
+                    setRegisterError(null);
+                  }}
+                >
+                  {m.repositories.tabClone}
+                </button>
+              </div>
+              {intakeMode === 'local' ? (
+                <form
+                  className="stack-form"
+                  onSubmit={(event) => void handleRegisterRepository(event)}
+                >
+                  <label className="field-label" htmlFor="repo-locator-input">
+                    {m.repositories.locatorLabel}
+                  </label>
+                  <input
+                    id="repo-locator-input"
+                    type="text"
+                    maxLength={4096}
+                    placeholder={m.repositories.locatorPlaceholder}
+                    value={locatorInput}
+                    onChange={(event) => setLocatorInput(event.target.value)}
+                    disabled={registerPending}
+                  />
+                  <button
+                    className="btn-primary"
+                    type="submit"
+                    disabled={registerPending || !locatorInput.trim()}
+                  >
+                    {registerPending
+                      ? m.repositories.registering
+                      : m.repositories.registerBtn}
+                  </button>
+                </form>
+              ) : (
+                <form
+                  className="stack-form"
+                  onSubmit={(event) => void handleCloneRepository(event)}
+                >
+                  <label className="field-label" htmlFor="repo-remote-input">
+                    {m.repositories.remoteUrlLabel}
+                  </label>
+                  <input
+                    id="repo-remote-input"
+                    type="url"
+                    maxLength={2048}
+                    placeholder={m.repositories.remoteUrlPlaceholder}
+                    value={remoteUrlInput}
+                    onChange={(event) => setRemoteUrlInput(event.target.value)}
+                    disabled={registerPending}
+                  />
+                  <label className="field-label" htmlFor="repo-folder-input">
+                    {m.repositories.folderNameLabel}
+                  </label>
+                  <input
+                    id="repo-folder-input"
+                    type="text"
+                    maxLength={64}
+                    placeholder={m.repositories.folderNamePlaceholder}
+                    value={cloneNameInput}
+                    onChange={(event) => setCloneNameInput(event.target.value)}
+                    disabled={registerPending}
+                  />
+                  <button
+                    className="btn-primary"
+                    type="submit"
+                    disabled={registerPending || !remoteUrlInput.trim()}
+                  >
+                    {registerPending
+                      ? m.repositories.cloning
+                      : m.repositories.cloneBtn}
+                  </button>
+                </form>
+              )}
+              {registerNotice ? (
+                <p className="notice" role="status">
+                  {registerNotice}
+                </p>
+              ) : null}
               {registerError ? (
                 <p className="notice error" role="alert">
                   {registerError}
@@ -291,8 +434,12 @@ export function RepositoriesScreen() {
           scanPending={scanPending}
           scanSubmitError={scanSubmitError}
           scanNotice={scanNotice}
-          onQueueScan={(repoId, revision) =>
-            void handleQueueScan(repoId, revision)
+          pullPending={pullPending}
+          pullNotice={pullNotice}
+          pullError={pullError}
+          onPullRepository={(repoId) => void handlePullRepository(repoId)}
+          onQueueScan={(repoId, revision, pathPrefixes) =>
+            void handleQueueScan(repoId, revision, pathPrefixes)
           }
           onReloadScans={(repoId) => void loadScans(repoId)}
         />

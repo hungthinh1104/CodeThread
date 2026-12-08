@@ -91,9 +91,19 @@ const registerRepositoryBodySchema = z.strictObject({
   locator: z.string().trim().min(1).max(4096),
 });
 
+const cloneRepositoryBodySchema = z.strictObject({
+  remoteUrl: z.string().trim().min(1).max(2048),
+  name: z.string().trim().min(1).max(64).optional(),
+});
+
 const queueScanBodySchema = z.strictObject({
   revision: z.string().trim().min(1).max(1024).default('HEAD'),
   idempotencyKey: z.string().trim().min(1).max(128).optional(),
+  pathPrefixes: z
+    .array(z.string().trim().min(1).max(1024))
+    .min(1)
+    .max(64)
+    .optional(),
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -654,6 +664,48 @@ export async function registerBackendRepository(rawBody: unknown) {
   };
 }
 
+export async function cloneBackendRepository(rawBody: unknown) {
+  const parsed = cloneRepositoryBodySchema.safeParse(rawBody);
+  if (!parsed.success)
+    throw new WorkspaceBffError(
+      400,
+      'INVALID_REQUEST',
+      'A valid HTTPS remote Git URL is required.',
+    );
+  const { data } = await callBackend(
+    'POST /v1/repositories/clone',
+    '/v1/repositories/clone',
+    'POST',
+    {
+      body: {
+        remoteUrl: parsed.data.remoteUrl,
+        ...(parsed.data.name ? { name: parsed.data.name } : {}),
+      },
+      timeoutMs: 125_000,
+    },
+  );
+  return {
+    repository: {
+      id: data.id,
+      label: sanitizeRepositoryLabel(data.locator),
+      activeScanId: null,
+      generation: '0',
+    },
+    commitId: data.commitId,
+  };
+}
+
+export async function pullBackendRepository(repositoryId: string) {
+  const id = parseUuidParam(repositoryId, 'repository identity');
+  const { data } = await callBackend(
+    'POST /v1/repositories/:id/pull',
+    `/v1/repositories/${id}/pull`,
+    'POST',
+    { timeoutMs: 125_000 },
+  );
+  return { pull: data };
+}
+
 export async function queueBackendRepositoryScan(
   repositoryId: string,
   rawBody: unknown,
@@ -674,6 +726,9 @@ export async function queueBackendRepositoryScan(
       body: {
         revision: parsed.data.revision,
         idempotencyKey: parsed.data.idempotencyKey ?? `ws-${randomUUID()}`,
+        ...(parsed.data.pathPrefixes
+          ? { pathPrefixes: parsed.data.pathPrefixes }
+          : {}),
       },
     },
   );

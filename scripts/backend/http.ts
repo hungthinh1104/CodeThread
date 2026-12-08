@@ -11,7 +11,13 @@ import {
   BackendAiService,
   type BackendAiServiceOptions,
 } from './ai-service.ts';
-import { tokenMatch, registerRepository, requestScan, uuid } from './config.ts';
+import {
+  cloneRepository,
+  tokenMatch,
+  registerRepository,
+  requestScan,
+  uuid,
+} from './config.ts';
 import type { Database } from './database.ts';
 import { ScanService, ServiceError } from './service.ts';
 import { BackendQueryService } from './query-service.ts';
@@ -115,6 +121,11 @@ export function makeApi(
         const input = registerRepository.parse(await readJson(req));
         result = await service.register(input.locator);
         responseRoute = 'POST /v1/repositories';
+      } else if (is('POST', 'v1', 'repositories', 'clone')) {
+        assertQueryParameters(url);
+        const input = cloneRepository.parse(await readJson(req));
+        result = await service.clone(input.remoteUrl, input.name);
+        responseRoute = 'POST /v1/repositories/clone';
       } else if (is('GET', 'v1', 'repositories')) {
         assertQueryParameters(url);
         result = await service.repositories();
@@ -123,6 +134,11 @@ export function makeApi(
         assertQueryParameters(url);
         result = await service.repository(uuid.parse(p[2]));
         responseRoute = 'GET /v1/repositories/:id';
+      } else if (is('POST', 'v1', 'repositories', '*', 'pull')) {
+        assertQueryParameters(url);
+        await assertNoBody(req);
+        result = await service.pull(uuid.parse(p[2]));
+        responseRoute = 'POST /v1/repositories/:id/pull';
       } else if (is('GET', 'v1', 'repositories', '*', 'scans')) {
         assertQueryParameters(url);
         result = await service.repositoryScans(uuid.parse(p[2]));
@@ -134,6 +150,7 @@ export function makeApi(
           uuid.parse(p[2]),
           input.revision,
           input.idempotencyKey,
+          input.pathPrefixes,
         );
         responseRoute = 'POST /v1/repositories/:id/scans';
       } else if (is('GET', 'v1', 'scans', '*')) {

@@ -6,7 +6,12 @@ import {
   COMPILER_PROFILE,
 } from '@codethread/symbol-indexer';
 import { PostgresError } from 'postgres';
+import {
+  cloneRemoteRepository,
+  pullLocalRepository,
+} from '../git-source/remote.ts';
 import { acquireGitRepository } from '../git-source/repository-intake.ts';
+import { GitSourceError } from '../git-source/types.ts';
 import { analyzeGitRepository } from '../investigation/repository-session.ts';
 import { allowedRepository, digest } from './config.ts';
 import { requestHash, withScanRead } from './database.ts';
@@ -209,6 +214,58 @@ export class ScanService {
       VALUES(${id},${safe})`;
     return { id, locator: safe };
   }
+  async clone(remoteUrl: string, name?: string) {
+    try {
+      const cloned = await cloneRemoteRepository({
+        remoteUrl,
+        allowedRoot: this.config.root,
+        ...(name ? { name } : {}),
+      });
+      const id = randomUUID();
+      await this.db`INSERT INTO codethread.repository(id,local_locator)
+        VALUES(${id},${cloned.locator})`;
+      return {
+        id,
+        locator: cloned.locator,
+        remoteUrl: cloned.remoteUrl,
+        commitId: cloned.commitId,
+      };
+    } catch (error) {
+      if (error instanceof GitSourceError) {
+        const status =
+          error.code === 'INVALID_REPOSITORY' ||
+          error.code === 'INVALID_SELECTION'
+            ? 400
+            : error.code === 'GIT_TIMEOUT'
+              ? 504
+              : 502;
+        throw new ServiceError(status, error.code, error.message);
+      }
+      throw error;
+    }
+  }
+  async pull(rawId: string) {
+    const id = rawId.toLowerCase();
+    const row = await this.repository(id);
+    try {
+      const pulled = await pullLocalRepository({
+        repositoryPath: row.locator as string,
+        allowedRoot: this.config.root,
+      });
+      return { repositoryId: id, ...pulled };
+    } catch (error) {
+      if (error instanceof GitSourceError) {
+        const status =
+          error.code === 'INVALID_REPOSITORY'
+            ? 400
+            : error.code === 'GIT_TIMEOUT'
+              ? 504
+              : 502;
+        throw new ServiceError(status, error.code, error.message);
+      }
+      throw error;
+    }
+  }
   async repositories() {
     return this.db`SELECT id, local_locator AS locator, desired_generation,
       active_job_id FROM codethread.repository ORDER BY created_at DESC LIMIT 50`;
@@ -229,8 +286,17 @@ export class ScanService {
       FROM codethread.scan_job WHERE repository_id=${repositoryId}
       ORDER BY created_at DESC, id DESC LIMIT 25`;
   }
-  async accept(rawId: string, revision: string, idempotencyKey: string) {
+  async accept(
+    rawId: string,
+    revision: string,
+    idempotencyKey: string,
+    rawPathPrefixes?: readonly string[],
+  ) {
     const id = rawId.toLowerCase();
+    const pathPrefixes =
+      rawPathPrefixes && rawPathPrefixes.length > 0
+        ? [...new Set(rawPathPrefixes)].sort()
+        : null;
     const reqHash = requestHash({
       repositoryId: id,
       revision,
@@ -238,6 +304,7 @@ export class ScanService {
       analyzerVersion,
       analyzerBuildHash: this.config.analyzerBuildHash,
       scope: 'repository',
+      ...(pathPrefixes ? { pathPrefixes } : {}),
     });
     return this.db.begin(async (tx) => {
       const db = tx as unknown as Database;
@@ -259,6 +326,7 @@ export class ScanService {
           analyzerVersion: existing.analyzer_version,
           analyzerBuildHash: existing.analyzer_build_hash,
           scope: 'repository',
+          ...(pathPrefixes ? { pathPrefixes } : {}),
         });
         if (existing.request_hash !== originalBuildRequestHash)
           throw new ServiceError(
@@ -298,9 +366,9 @@ export class ScanService {
       await db`UPDATE codethread.repository SET desired_generation=${generation.toString()},
         updated_at=now() WHERE id=${id}`;
       await db`INSERT INTO codethread.scan_job (id,repository_id,generation,idempotency_key,
-        request_hash,revision_selector,configuration_hash,analyzer_version,analyzer_build_hash,state)
+        request_hash,revision_selector,path_prefixes,configuration_hash,analyzer_version,analyzer_build_hash,state)
         VALUES(${jobId},${id},${generation.toString()},${idempotencyKey},${reqHash},
-          ${revision},${configurationHash},${analyzerVersion},
+          ${revision},${pathPrefixes},${configurationHash},${analyzerVersion},
           ${this.config.analyzerBuildHash},'queued')`;
       return { id: jobId, repositoryId: id, state: 'queued', reused: false };
     });
@@ -439,6 +507,9 @@ export class ScanService {
           repository_id: row.repository_id as string,
           generation: String(row.generation),
           revision_selector: row.revision_selector as string,
+          path_prefixes: Array.isArray(row.path_prefixes)
+            ? (row.path_prefixes as string[])
+            : null,
           attempt,
           git_object_format: row.git_object_format as 'sha1' | 'sha256' | null,
           git_commit_oid: row.git_commit_oid as string | null,
@@ -493,6 +564,9 @@ export class ScanService {
         repositoryPath: locator,
         repositoryId: job.repository_id as string,
         revision: pin?.commitId ?? (job.revision_selector as string),
+        ...(job.path_prefixes?.length
+          ? { pathPrefixes: job.path_prefixes }
+          : {}),
         signal: controller.signal,
       };
       let resolvedPin: {

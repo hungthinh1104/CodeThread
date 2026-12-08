@@ -30,7 +30,15 @@ type Props = {
   scanPending?: boolean;
   scanSubmitError?: string | null;
   scanNotice?: string | null;
-  onQueueScan?: (repoId: string, revision: string) => void;
+  pullPending?: boolean;
+  pullNotice?: string | null;
+  pullError?: string | null;
+  onPullRepository?: (repoId: string) => void;
+  onQueueScan?: (
+    repoId: string,
+    revision: string,
+    pathPrefixes?: readonly string[],
+  ) => void;
   onReloadScans: (repoId: string) => void;
 };
 
@@ -38,6 +46,7 @@ export function RepositoryScansPanel(props: Props) {
   const { locale, m, format } = useI18n();
   const { selectedRepo } = props;
   const [revisionInput, setRevisionInput] = useState('HEAD');
+  const [scopeInput, setScopeInput] = useState('');
   return (
     <main className="region main-region" aria-labelledby="repo-detail-heading">
       <div className="main-heading pane-header">
@@ -60,20 +69,36 @@ export function RepositoryScansPanel(props: Props) {
             <p className="muted">{m.repositories.selectRepoPrompt}</p>
           )}
         </div>
-        {selectedRepo?.activeScanId ? (
+        {selectedRepo ? (
           <div className="row-actions">
-            <Link
-              className="btn-link btn-subtle"
-              href={`/scans/${selectedRepo.activeScanId}`}
-            >
-              {m.repositories.viewActiveScan}
-            </Link>
-            <Link
-              className="btn-link btn-primary"
-              href={`/?scanId=${selectedRepo.activeScanId}`}
-            >
-              {m.repositories.openInInvestigate}
-            </Link>
+            {props.onPullRepository ? (
+              <button
+                className="btn-subtle"
+                type="button"
+                disabled={props.pullPending}
+                onClick={() => props.onPullRepository?.(selectedRepo.id)}
+              >
+                {props.pullPending
+                  ? m.repositories.pulling
+                  : m.repositories.pullBtn}
+              </button>
+            ) : null}
+            {selectedRepo.activeScanId ? (
+              <>
+                <Link
+                  className="btn-link btn-subtle"
+                  href={`/scans/${selectedRepo.activeScanId}`}
+                >
+                  {m.repositories.viewActiveScan}
+                </Link>
+                <Link
+                  className="btn-link btn-primary"
+                  href={`/?scanId=${selectedRepo.activeScanId}`}
+                >
+                  {m.repositories.openInInvestigate}
+                </Link>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -82,6 +107,16 @@ export function RepositoryScansPanel(props: Props) {
         <div className="main-content">
           {selectedRepo ? (
             <>
+              {props.pullNotice ? (
+                <p className="notice" role="status">
+                  {props.pullNotice}
+                </p>
+              ) : null}
+              {props.pullError ? (
+                <p className="notice error" role="alert">
+                  {props.pullError}
+                </p>
+              ) : null}
               {props.health && props.health.worker !== 'ready' ? (
                 <p className="notice warning" role="status">
                   {m.repositories.workerDegradedNotice}
@@ -101,7 +136,15 @@ export function RepositoryScansPanel(props: Props) {
                     onSubmit={(event) => {
                       event.preventDefault();
                       const rev = revisionInput.trim() || 'HEAD';
-                      props.onQueueScan?.(selectedRepo.id, rev);
+                      const prefixes = scopeInput
+                        .split(',')
+                        .map((item) => item.trim())
+                        .filter(Boolean);
+                      props.onQueueScan?.(
+                        selectedRepo.id,
+                        rev,
+                        prefixes.length > 0 ? prefixes : undefined,
+                      );
                     }}
                   >
                     <label
@@ -129,6 +172,20 @@ export function RepositoryScansPanel(props: Props) {
                         : m.repositories.runScanBtn}
                     </button>
                   </form>
+                  <div className="scan-scope-field">
+                    <label className="field-label" htmlFor="scan-scope-input">
+                      {m.repositories.scopePrefixesLabel}
+                    </label>
+                    <input
+                      id="scan-scope-input"
+                      type="text"
+                      maxLength={2048}
+                      value={scopeInput}
+                      onChange={(event) => setScopeInput(event.target.value)}
+                      placeholder={m.repositories.scopePrefixesPlaceholder}
+                      disabled={props.scanPending}
+                    />
+                  </div>
                   {props.scanNotice ? (
                     <p className="notice" role="status">
                       {props.scanNotice}

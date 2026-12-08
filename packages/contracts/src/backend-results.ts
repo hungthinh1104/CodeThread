@@ -81,6 +81,20 @@ const registeredRepositorySchema = z.strictObject({
   id: idSchema,
   locator: repositoryLocatorSchema,
 });
+const clonedRepositorySchema = z.strictObject({
+  id: idSchema,
+  locator: repositoryLocatorSchema,
+  remoteUrl: z.string().min(1).max(2048),
+  commitId: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+});
+const pulledRepositorySchema = z.strictObject({
+  repositoryId: idSchema,
+  headBefore: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  headAfter: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  remoteHead: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  updated: z.boolean(),
+  fastForwarded: z.boolean(),
+});
 const acceptedScanSchema = z.strictObject({
   id: idSchema,
   repositoryId: idSchema,
@@ -144,8 +158,10 @@ export type BackendFileContentResponse = z.infer<
 export const backendApiResponseSchemas = {
   'GET /v1/health': healthResponseSchema,
   'POST /v1/repositories': registeredRepositorySchema,
+  'POST /v1/repositories/clone': clonedRepositorySchema,
   'GET /v1/repositories': z.array(backendRepositoryResponseSchema).max(50),
   'GET /v1/repositories/:id': backendRepositoryResponseSchema,
+  'POST /v1/repositories/:id/pull': pulledRepositorySchema,
   'GET /v1/repositories/:id/scans': z.array(backendScanResponseSchema).max(25),
   'POST /v1/repositories/:id/scans': acceptedScanSchema,
   'GET /v1/scans/:id': backendScanResponseSchema,

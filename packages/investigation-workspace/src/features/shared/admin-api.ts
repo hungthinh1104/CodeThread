@@ -195,15 +195,46 @@ export function registerAdminRepository(
   );
 }
 
+export function cloneAdminRepository(
+  remoteUrl: string,
+  name?: string,
+): Promise<{ repository: RepositoryItem; commitId: string }> {
+  return requestMutationJson<{ repository: RepositoryItem; commitId: string }>(
+    '/api/repositories/clone',
+    { remoteUrl, ...(name?.trim() ? { name: name.trim() } : {}) },
+  );
+}
+
+export type PullRepositoryResult = {
+  repositoryId: string;
+  headBefore: string;
+  headAfter: string;
+  remoteHead: string;
+  updated: boolean;
+  fastForwarded: boolean;
+};
+
+export function pullAdminRepository(
+  repositoryId: string,
+): Promise<{ pull: PullRepositoryResult }> {
+  return requestMutationJson<{ pull: PullRepositoryResult }>(
+    `/api/repositories/${encodeURIComponent(repositoryId)}/pull`,
+  );
+}
+
 export function queueRepositoryScan(
   repositoryId: string,
   revision: string,
+  pathPrefixes?: readonly string[],
 ): Promise<{
   scan: { id: string; repositoryId: string; state: ScanState; reused: boolean };
 }> {
   return requestMutationJson(
     `/api/repositories/${encodeURIComponent(repositoryId)}/scans`,
-    { revision },
+    {
+      revision,
+      ...(pathPrefixes && pathPrefixes.length > 0 ? { pathPrefixes } : {}),
+    },
   );
 }
 
