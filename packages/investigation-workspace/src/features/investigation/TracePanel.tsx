@@ -22,6 +22,8 @@ type Props = {
   onRelationKindsChange: (value: ('calls' | 'references')[]) => void;
   direction: 'outgoing' | 'incoming' | 'both';
   onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') => void;
+  depth: 1 | 2;
+  onDepthChange: (value: 1 | 2) => void;
   selectedRelationId: string | null;
   onSelectEvidence: (
     id: string,
@@ -41,17 +43,33 @@ export function TracePanel(props: Props) {
   }, [root?.id]);
 
   const graph = graphProjection?.graph;
-  const { symbolById, evidenceById } = useMemo(
-    () => ({
-      symbolById: new Map(
-        (graph?.symbols ?? []).map((symbol) => [symbol.id, symbol] as const),
-      ),
-      evidenceById: new Map(
-        (graph?.evidenceRefs ?? []).map((ref) => [ref.id, ref] as const),
-      ),
-    }),
-    [graph],
-  );
+  const { symbolById, evidenceById, groupedRelations } = useMemo(() => {
+    const syms = new Map(
+      (graph?.symbols ?? []).map((symbol) => [symbol.id, symbol] as const),
+    );
+    const evs = new Map(
+      (graph?.evidenceRefs ?? []).map((ref) => [ref.id, ref] as const),
+    );
+    const directCallers: NonNullable<typeof graph>['relations'] = [];
+    const directCallees: NonNullable<typeof graph>['relations'] = [];
+    const extended: NonNullable<typeof graph>['relations'] = [];
+    for (const rel of graph?.relations ?? []) {
+      const isDirectIncoming =
+        root !== null &&
+        rel.resolution.status === 'exact' &&
+        rel.resolution.targetId === root.id &&
+        rel.sourceSymbolId !== root.id;
+      const isDirectOutgoing = root !== null && rel.sourceSymbolId === root.id;
+      if (isDirectIncoming) directCallers.push(rel);
+      else if (isDirectOutgoing) directCallees.push(rel);
+      else extended.push(rel);
+    }
+    return {
+      symbolById: syms,
+      evidenceById: evs,
+      groupedRelations: { directCallers, directCallees, extended },
+    };
+  }, [graph, root]);
 
   return (
     <section
@@ -104,6 +122,20 @@ export function TracePanel(props: Props) {
             <option value="outgoing">{m.trace.dirOutgoing}</option>
             <option value="incoming">{m.trace.dirIncoming}</option>
             <option value="both">{m.trace.dirBoth}</option>
+          </select>
+          <label htmlFor="trace-depth-select">
+            {m.comprehension.depthLabel}
+          </label>
+          <select
+            id="trace-depth-select"
+            value={props.depth}
+            onChange={(event) =>
+              props.onDepthChange(Number(event.currentTarget.value) as 1 | 2)
+            }
+            disabled={!root}
+          >
+            <option value={1}>{m.comprehension.depthDirect}</option>
+            <option value={2}>{m.comprehension.depthExpanded}</option>
           </select>
         </div>
       </fieldset>
@@ -158,89 +190,151 @@ export function TracePanel(props: Props) {
       ) : null}
       {graph?.relations.length ? (
         <ol className="relationship-list">
-          {graph.relations.map((relation) => {
-            const source = symbolById.get(relation.sourceSymbolId);
-            const site = evidenceById.get(relation.siteEvidenceId);
-            const target =
-              relation.resolution.status === 'exact'
-                ? symbolById.get(relation.resolution.targetId)
-                : undefined;
-            const isSelected = props.selectedRelationId === relation.id;
-            const isIncoming =
-              root !== null &&
-              relation.resolution.status === 'exact' &&
-              relation.resolution.targetId === root.id &&
-              relation.sourceSymbolId !== root.id;
-            const resolutionClass =
-              relation.resolution.status === 'exact'
-                ? 'status-exact'
-                : 'status-uncertain';
-            return (
-              <li
-                key={relation.id}
-                className={`relation-row relation-${relation.kind}${isSelected ? ' selected' : ''}`}
-                aria-current={isSelected ? 'true' : undefined}
-                data-relation-id={relation.id}
-              >
-                <div className="relation-body">
-                  <div className="relation-head">
-                    {props.direction === 'both' ? (
-                      <span className="relation-dir-tag">
-                        {isIncoming ? m.trace.tagIncoming : m.trace.tagOutgoing}
+          {(
+            [
+              {
+                key: 'callers',
+                title: root
+                  ? format(m.comprehension.groupDirectCallers, {
+                      name: root.name,
+                      count: groupedRelations.directCallers.length,
+                    })
+                  : null,
+                hop: 1,
+                items: groupedRelations.directCallers,
+              },
+              {
+                key: 'callees',
+                title: root
+                  ? format(m.comprehension.groupDirectCallees, {
+                      name: root.name,
+                      count: groupedRelations.directCallees.length,
+                    })
+                  : null,
+                hop: 1,
+                items: groupedRelations.directCallees,
+              },
+              {
+                key: 'extended',
+                title: format(m.comprehension.groupExtendedChain, {
+                  count: groupedRelations.extended.length,
+                }),
+                hop: 2,
+                items: groupedRelations.extended,
+              },
+            ] as const
+          ).flatMap((group) => {
+            if (!group.items.length) return [];
+            const rows = group.items.map((relation) => {
+              const source = symbolById.get(relation.sourceSymbolId);
+              const site = evidenceById.get(relation.siteEvidenceId);
+              const target =
+                relation.resolution.status === 'exact'
+                  ? symbolById.get(relation.resolution.targetId)
+                  : undefined;
+              const isSelected = props.selectedRelationId === relation.id;
+              const isIncoming =
+                root !== null &&
+                relation.resolution.status === 'exact' &&
+                relation.resolution.targetId === root.id &&
+                relation.sourceSymbolId !== root.id;
+              const followTarget =
+                relation.resolution.status === 'exact'
+                  ? isIncoming
+                    ? source
+                    : target
+                  : undefined;
+              const resolutionClass =
+                relation.resolution.status === 'exact'
+                  ? 'status-exact'
+                  : 'status-uncertain';
+              return (
+                <li
+                  key={relation.id}
+                  className={`relation-row relation-${relation.kind}${isSelected ? ' selected' : ''}`}
+                  aria-current={isSelected ? 'true' : undefined}
+                  data-relation-id={relation.id}
+                >
+                  <div className="relation-body">
+                    <div className="relation-head">
+                      {group.hop === 2 ? (
+                        <span className="relation-hop-tag">
+                          {format(m.comprehension.hopTag, { hop: 2 })}
+                        </span>
+                      ) : props.direction === 'both' ? (
+                        <span className="relation-dir-tag">
+                          {isIncoming
+                            ? m.trace.tagIncoming
+                            : m.trace.tagOutgoing}
+                        </span>
+                      ) : null}
+                      <strong className={`relation-kind kind-${relation.kind}`}>
+                        {relation.kind.toUpperCase()}
+                      </strong>
+                      <span
+                        className={`relation-resolution ${resolutionClass}`}
+                        title={relation.resolution.status}
+                      >
+                        {formatResolutionStatus(m, relation.resolution.status)}
                       </span>
-                    ) : null}
-                    <strong className={`relation-kind kind-${relation.kind}`}>
-                      {relation.kind.toUpperCase()}
-                    </strong>
-                    <span
-                      className={`relation-resolution ${resolutionClass}`}
-                      title={relation.resolution.status}
-                    >
-                      {formatResolutionStatus(m, relation.resolution.status)}
+                      {source ? (
+                        <code className="relation-location">
+                          {source.filePath}:
+                          {site?.range.start.line ?? source.range.start.line}
+                        </code>
+                      ) : null}
+                    </div>
+                    <span className="relation-flow">
+                      {source?.name ?? relation.sourceSymbolId}
+                      {target
+                        ? ` → ${target.name}`
+                        : relation.resolution.status === 'exact'
+                          ? m.trace.targetOmitted
+                          : m.trace.noExactTarget}
                     </span>
-                    {source ? (
-                      <code className="relation-location">
-                        {source.filePath}:
-                        {site?.range.start.line ?? source.range.start.line}
-                      </code>
+                  </div>
+                  <div className="row-actions">
+                    <button
+                      className="btn-ghost"
+                      type="button"
+                      aria-label={m.trace.inspectOccurrenceAria}
+                      onClick={(event) =>
+                        props.onSelectEvidence(
+                          relation.siteEvidenceId,
+                          event.currentTarget,
+                          relation.id,
+                        )
+                      }
+                    >
+                      {m.trace.showCallSite}
+                    </button>
+                    {followTarget && followTarget.id !== root?.id ? (
+                      <button
+                        className="btn-subtle"
+                        type="button"
+                        onClick={() => props.onFollowSymbol(followTarget)}
+                      >
+                        {format(m.trace.followSymbol, {
+                          name: followTarget.name,
+                        })}
+                      </button>
                     ) : null}
                   </div>
-                  <span className="relation-flow">
-                    {source?.name ?? relation.sourceSymbolId}
-                    {target
-                      ? ` → ${target.name}`
-                      : relation.resolution.status === 'exact'
-                        ? m.trace.targetOmitted
-                        : m.trace.noExactTarget}
-                  </span>
-                </div>
-                <div className="row-actions">
-                  <button
-                    className="btn-ghost"
-                    type="button"
-                    aria-label={m.trace.inspectOccurrenceAria}
-                    onClick={(event) =>
-                      props.onSelectEvidence(
-                        relation.siteEvidenceId,
-                        event.currentTarget,
-                        relation.id,
-                      )
-                    }
+                </li>
+              );
+            });
+            return group.title
+              ? [
+                  <li
+                    key={`group-${group.key}`}
+                    className="relation-group-header"
+                    role="presentation"
                   >
-                    {m.trace.showCallSite}
-                  </button>
-                  {relation.resolution.status === 'exact' && target ? (
-                    <button
-                      className="btn-subtle"
-                      type="button"
-                      onClick={() => props.onFollowSymbol(target)}
-                    >
-                      {format(m.trace.followSymbol, { name: target.name })}
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            );
+                    {group.title}
+                  </li>,
+                  ...rows,
+                ]
+              : rows;
           })}
         </ol>
       ) : graph && root && !props.graphLoading ? (

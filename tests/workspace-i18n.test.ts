@@ -196,12 +196,37 @@ describe('workspace i18n switcher (EN / VI)', () => {
       expect(await enBtn.getAttribute('aria-pressed')).toBe('true');
       expect(await viBtn.getAttribute('aria-pressed')).toBe('false');
 
-      // Select repository and symbol so Source, Direct connections, and Evidence populate
+      // Select repository -> Project Overview map appears before choosing any symbol
       await page.getByLabel('Repository and scan').selectOption(repositoryId);
-      await page.getByRole('button', { name: /\bmid\b/ }).click();
+      await page.locator('.project-overview').waitFor();
+      await page
+        .locator('.project-overview')
+        .getByRole('button', { name: /\bentry\b/ })
+        .first()
+        .click();
       await page
         .getByText('Verified declaration excerpt', { exact: true })
         .waitFor();
+
+      // Inline Call-Site Lens inside verified source code: click "→ mid" to drill straight down
+      await page
+        .locator('.code-lens-btn')
+        .filter({ hasText: '→ mid' })
+        .first()
+        .click();
+      await page
+        .locator('.selected-symbol')
+        .getByText('function mid')
+        .waitFor();
+
+      // Breadcrumb trail shows entry › mid; switch to Vietnamese and verify
+      await page.locator('.investigation-trail').waitFor();
+      expect(await page.locator('.investigation-trail').innerText()).toContain(
+        'entry',
+      );
+      expect(await page.locator('.investigation-trail').innerText()).toContain(
+        'mid',
+      );
 
       // Switch to Vietnamese
       await viBtn.click();
@@ -256,13 +281,39 @@ describe('workspace i18n switcher (EN / VI)', () => {
         .innerText();
       expect(evidenceText).toContain('Chứng cứ khai báo');
 
-      // Verify Trace & Paths tabs reflect Vietnamese and normalized BE labels
+      // Verify Trace depth selector, grouped relations, layered diagram, and Paths in Vietnamese
       await page.locator('#trace-tab').click();
       const traceText = await page.locator('#trace-panel').innerText();
       expect(traceText).toContain('Chiều');
+      expect(traceText).toContain('Độ sâu');
       expect(traceText).toContain('Xem vị trí gọi');
       expect(traceText).toContain('chính xác');
+      expect(traceText).toContain('Gọi trực tiếp vào mid');
+      expect(traceText).toContain('mid gọi trực tiếp tới');
       expect(traceText).not.toContain('not_analyzed');
+      await page.locator('#trace-depth-select').selectOption('1');
+      await page.locator('.trace-graph-disclosure summary').click();
+      await page.locator('.trace-col-label').first().waitFor();
+
+      // Clicking "entry" in Breadcrumb Trail jumps back cleanly
+      await page
+        .locator('.investigation-trail')
+        .getByRole('button', { name: 'entry', exact: true })
+        .click();
+      await page.locator('.selected-symbol').getByText('hàm entry').waitFor();
+
+      // Return to Project Overview map in Vietnamese
+      await page.locator('.project-map-return-btn').click();
+      await page.locator('.project-overview').waitFor();
+      expect(await page.locator('.project-overview').innerText()).toContain(
+        'Bản đồ dự án — Bắt đầu đọc từ đâu',
+      );
+      await page
+        .locator('.project-overview')
+        .getByRole('button', { name: /\bmid\b/ })
+        .first()
+        .click();
+      await page.locator('.selected-symbol').getByText('hàm mid').waitFor();
 
       await page.locator('#paths-tab').click();
       const pathsText = await page.locator('#paths-panel').innerText();

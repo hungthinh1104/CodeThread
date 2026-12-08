@@ -3,7 +3,7 @@ import {
   loadScopedDeclaration,
   restoreNavigationEntry,
 } from './navigation-restore.ts';
-import { projectScope } from './scoped-api.ts';
+import { projectScope, resolveFileProjectId } from './scoped-api.ts';
 import type {
   CodeSymbol,
   FilePage,
@@ -216,17 +216,11 @@ export function useWorkspaceController() {
       );
       return;
     }
-    const isReady = (id: string) =>
-      ws.projects?.items.some(
-        (item) => item.id === id && item.status === 'ready' && item.snapshotId,
-      ) ?? false;
-    const activeProjectId = scopeRef.current?.projectId;
-    const contextId =
-      activeProjectId &&
-      file.projectIds.includes(activeProjectId) &&
-      isReady(activeProjectId)
-        ? activeProjectId
-        : file.projectIds.find(isReady);
+    const contextId = resolveFileProjectId(
+      file.projectIds,
+      scopeRef.current?.projectId,
+      ws.projects,
+    );
     if (!contextId) {
       ws.reportWorkspaceError(
         'No ready project context contains this analyzed file.',
@@ -318,11 +312,13 @@ export function useWorkspaceController() {
   function changeFilters(
     kinds: ('calls' | 'references')[],
     newDirection = proj.direction,
+    newDepth: 1 | 2 = proj.depth,
   ) {
     if (!kinds.length) return;
     ++selectionGeneration.current;
     proj.setRelationKinds(kinds);
     proj.setDirection(newDirection);
+    proj.setDepth(newDepth);
     const scope = scopeRef.current;
     const root = proj.selected;
     if (!scope || !root) return;
@@ -341,7 +337,24 @@ export function useWorkspaceController() {
     });
     void proj.loadGraph(root, scope, kinds, newDirection, {
       preserveDeclarationEvidence: true,
+      depth: newDepth,
     });
+  }
+
+  function showProjectMap() {
+    ++selectionGeneration.current;
+    proj.clearSelection();
+    if (scopeRef.current) {
+      pushNavigation({
+        ...scopeRef.current,
+        root: null,
+        relationKinds: proj.relationKinds,
+        direction: proj.direction,
+        selectedRelationId: null,
+        selectedEvidenceId: null,
+        view: 'source',
+      });
+    }
   }
 
   async function restoreNavigation(entry: NavigationEntry, accept: () => void) {
@@ -432,27 +445,31 @@ export function useWorkspaceController() {
       activeView: proj.activeView,
       relationKinds: proj.relationKinds,
       direction: proj.direction,
+      depth: proj.depth,
+      trail: history.trail,
       selectedRelationId: proj.selectedRelationId,
       contextCandidates: proj.contextCandidates,
       contextSearchLoading: proj.contextSearchLoading,
       contextSearchMessage: proj.contextSearchMessage,
       onViewChange: proj.chooseView,
-      onRelationKindsChange: (value: ('calls' | 'references')[]) =>
-        changeFilters(value),
+      onRelationKindsChange: changeFilters,
       onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') =>
         changeFilters(proj.relationKinds, value),
+      onDepthChange: (value: 1 | 2) =>
+        changeFilters(proj.relationKinds, proj.direction, value),
+      onJumpTrail: history.jumpTo,
+      onShowProjectMap: showProjectMap,
+      onFilterModule: (directory: string) => {
+        explorer.updateSearchQuery(directory);
+        document.getElementById('symbol-query')?.focus();
+      },
       onSelectEvidence: (
         id: string,
         trigger: HTMLButtonElement,
         relationId?: string,
         verifiedFromPath?: boolean,
       ) =>
-        void chooseEvidence(
-          id,
-          trigger,
-          relationId ?? null,
-          Boolean(verifiedFromPath),
-        ),
+        void chooseEvidence(id, trigger, relationId ?? null, verifiedFromPath),
       onFollowSymbol: followSymbol,
       onRetryGraph: proj.retryGraph,
       onRetryEvidence: proj.readDeclarationEvidence,

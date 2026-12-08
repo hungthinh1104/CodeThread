@@ -102,6 +102,25 @@ export function projectScope(
   };
 }
 
+export function resolveFileProjectId(
+  fileProjectIds: readonly string[],
+  activeProjectId: string | undefined,
+  projects: ProjectContexts | null,
+): string | undefined {
+  const isReady = (id: string) =>
+    projects?.items.some(
+      (item) => item.id === id && item.status === 'ready' && item.snapshotId,
+    ) ?? false;
+  if (
+    activeProjectId &&
+    fileProjectIds.includes(activeProjectId) &&
+    isReady(activeProjectId)
+  ) {
+    return activeProjectId;
+  }
+  return fileProjectIds.find(isReady);
+}
+
 export async function readSession(scope: Scope): Promise<SessionProjection> {
   return unwrapScoped(
     await readViewer<ApiResponse<SessionProjection>>(scope.scanId, 'session', {
@@ -117,6 +136,7 @@ export async function readGraph(
   scope: Scope,
   kinds: NavigationEntry['relationKinds'],
   direction: NavigationEntry['direction'],
+  depth: 1 | 2 = 2,
 ): Promise<GraphProjection> {
   return unwrapScoped(
     await readViewer<ApiResponse<GraphProjection>>(scope.scanId, 'neighbors', {
@@ -126,7 +146,7 @@ export async function readGraph(
         symbolId,
         direction,
         relationKinds: kinds,
-        depth: 2,
+        depth,
         nodeLimit: 50,
       },
     }),

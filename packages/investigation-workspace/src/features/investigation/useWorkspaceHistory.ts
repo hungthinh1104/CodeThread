@@ -14,12 +14,36 @@ export type NavigationEntry = {
   view: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
 };
 
+export type TrailStep = {
+  index: number;
+  symbol: CodeSymbol;
+};
+
 type StoredEntry = {
   key: string;
   entry: NavigationEntry;
   segment: symbol;
   offset: number;
 };
+
+function buildTrail(
+  entries: readonly StoredEntry[],
+  cursor: number,
+): TrailStep[] {
+  if (cursor < 0) return [];
+  const trail: TrailStep[] = [];
+  for (let i = 0; i <= cursor && i < entries.length; i++) {
+    const sym = entries[i]?.entry.root;
+    if (!sym) continue;
+    const prev = trail.at(-1);
+    if (prev && prev.symbol.id === sym.id) {
+      prev.index = i;
+    } else {
+      trail.push({ index: i, symbol: sym });
+    }
+  }
+  return trail.slice(-8);
+}
 
 const HISTORY_LIMIT = 40;
 
@@ -55,11 +79,18 @@ export function useWorkspaceHistory(
   const restoreSeq = useRef(0);
   const restoring = useRef(false);
   const pendingMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [controls, setControls] = useState({
+  const [controls, setControls] = useState<{
+    canBack: boolean;
+    canForward: boolean;
+    step: number;
+    total: number;
+    trail: TrailStep[];
+  }>({
     canBack: false,
     canForward: false,
     step: 0,
     total: 0,
+    trail: [],
   });
 
   function clearPendingMoveTimer() {
@@ -78,6 +109,7 @@ export function useWorkspaceHistory(
         cursor.current < entries.current.length - 1,
       step: cursor.current >= 0 ? cursor.current + 1 : 0,
       total: entries.current.length,
+      trail: buildTrail(entries.current, cursor.current),
     });
   }
 
@@ -139,9 +171,11 @@ export function useWorkspaceHistory(
     });
   }
 
-  function move(step: -1 | 1) {
+  function jumpTo(targetIndex: number) {
     if (restoring.current) return;
-    const target = entries.current[cursor.current + step];
+    if (targetIndex < 0 || targetIndex >= entries.current.length) return;
+    if (targetIndex === cursor.current) return;
+    const target = entries.current[targetIndex];
     if (!target) return;
     const browser = browserEntry(window.history.state);
     if (
@@ -162,10 +196,12 @@ export function useWorkspaceHistory(
       }, 1500);
       window.history.go(target.offset - browser.offset);
     } else {
-      // A failed restore can leave the browser at the target. An evicted slot
-      // can also be current after native Back. The workspace still has its own cursor.
       restoreEntry(target);
     }
+  }
+
+  function move(step: -1 | 1) {
+    jumpTo(cursor.current + step);
   }
 
   const onPopState = useEffectEvent((event: PopStateEvent) => {
@@ -187,5 +223,5 @@ export function useWorkspaceHistory(
     };
   }, []);
 
-  return { ...controls, reset, push, move };
+  return { ...controls, reset, push, move, jumpTo };
 }

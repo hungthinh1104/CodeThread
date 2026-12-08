@@ -46,6 +46,7 @@ export function useProjectionState({
   const [direction, setDirection] = useState<'outgoing' | 'incoming' | 'both'>(
     'both',
   );
+  const [depth, setDepth] = useState<1 | 2>(2);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(
     null,
   );
@@ -101,7 +102,7 @@ export function useProjectionState({
     scope: Scope,
     kinds: ('calls' | 'references')[],
     requestedDirection: 'outgoing' | 'incoming' | 'both',
-    options?: { preserveDeclarationEvidence?: boolean },
+    options?: { preserveDeclarationEvidence?: boolean; depth?: 1 | 2 },
   ): Promise<GraphProjection | null> {
     const generation = ++graphGeneration.current;
     const rootSymbolId = typeof root === 'string' ? root : root.id;
@@ -128,6 +129,7 @@ export function useProjectionState({
         scope,
         kinds,
         requestedDirection,
+        options?.depth ?? depth,
       );
       if (
         generation !== graphGeneration.current ||
@@ -291,6 +293,8 @@ export function useProjectionState({
     setRelationKinds,
     direction,
     setDirection,
+    depth,
+    setDepth,
     selectedRelationId,
     contextCandidates,
     contextSearchLoading,

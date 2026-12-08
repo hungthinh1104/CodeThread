@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
+import type { LineCallLens } from './source-lenses.ts';
 
 type Props = {
   text: string;
@@ -6,6 +7,7 @@ type Props = {
   focusable?: boolean;
   highlightStartLine?: number;
   highlightEndLine?: number;
+  lineLenses?: ReadonlyMap<number, readonly LineCallLens[]>;
 };
 
 export const CodeExcerpt = memo(function CodeExcerpt({
@@ -14,6 +16,7 @@ export const CodeExcerpt = memo(function CodeExcerpt({
   focusable = false,
   highlightStartLine,
   highlightEndLine,
+  lineLenses,
 }: Props) {
   const containerRef = useRef<HTMLPreElement | null>(null);
   const lines = useMemo(
@@ -51,15 +54,33 @@ export const CodeExcerpt = memo(function CodeExcerpt({
           highlightEndLine !== undefined &&
           lineNumber >= highlightStartLine &&
           lineNumber <= highlightEndLine;
+        const lenses = lineLenses?.get(lineNumber);
         return (
           <span
-            className={`code-line${highlighted ? ' is-highlighted' : ''}`}
+            className={`code-line${highlighted ? ' is-highlighted' : ''}${lenses?.length ? ' has-lenses' : ''}`}
             key={`${lineNumber}-${index}`}
           >
             <span className="code-gutter" aria-hidden="true">
               {lineNumber}
             </span>
-            <span className="code-content">{line || ' '}</span>
+            <span className="code-content">
+              {line || ' '}
+              {lenses?.length ? (
+                <span className="code-lenses">
+                  {lenses.map((lens) => (
+                    <button
+                      key={lens.key}
+                      type="button"
+                      className={`code-lens-btn lens-${lens.status} lens-${lens.kind}`}
+                      title={lens.title}
+                      onClick={(event) => lens.onActivate(event.currentTarget)}
+                    >
+                      {lens.label}
+                    </button>
+                  ))}
+                </span>
+              ) : null}
+            </span>
           </span>
         );
       })}

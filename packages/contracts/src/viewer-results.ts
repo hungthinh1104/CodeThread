@@ -35,6 +35,25 @@ const projectDiagnosticSchema = z.strictObject({
   path: z.string().optional(),
 });
 
+const overviewSymbolItemSchema = z.strictObject({
+  symbol: symbolSchema,
+  incomingCount: z.number().int().nonnegative(),
+  outgoingCount: z.number().int().nonnegative(),
+});
+
+const overviewModuleItemSchema = z.strictObject({
+  directory: z.string().min(1).max(1024),
+  fileCount: z.number().int().positive(),
+  symbolCount: z.number().int().nonnegative(),
+  exactRelationCount: z.number().int().nonnegative(),
+});
+
+export const sessionOverviewSchema = z.strictObject({
+  entryPoints: z.array(overviewSymbolItemSchema).max(8),
+  hotspots: z.array(overviewSymbolItemSchema).max(8),
+  modules: z.array(overviewModuleItemSchema).max(10),
+});
+
 export const viewerSessionResponseSchema = z
   .strictObject({
     snapshotId: idSchema,
@@ -42,6 +61,7 @@ export const viewerSessionResponseSchema = z
     counts: analysisCountsSchema,
     coverage: coverageSchema,
     coverageByCapability: coverageByCapabilitySchema,
+    overview: sessionOverviewSchema.optional(),
   })
   .superRefine((session, context) => {
     if (session.coverage !== summarizeCoverage(session.coverageByCapability))
@@ -51,6 +71,25 @@ export const viewerSessionResponseSchema = z
         message:
           'Session coverage must match summarizeCoverage(coverageByCapability).',
       });
+    if (session.overview) {
+      session.overview.entryPoints.forEach((item, index) => {
+        if (item.symbol.snapshotId !== session.snapshotId)
+          context.addIssue({
+            code: 'custom',
+            path: ['overview', 'entryPoints', index, 'symbol', 'snapshotId'],
+            message:
+              'Overview entry point must belong to the session snapshot.',
+          });
+      });
+      session.overview.hotspots.forEach((item, index) => {
+        if (item.symbol.snapshotId !== session.snapshotId)
+          context.addIssue({
+            code: 'custom',
+            path: ['overview', 'hotspots', index, 'symbol', 'snapshotId'],
+            message: 'Overview hotspot must belong to the session snapshot.',
+          });
+      });
+    }
   });
 
 export const viewerSymbolSearchResponseSchema = z

@@ -1,4 +1,5 @@
 import type { Messages } from './en.ts';
+import { viComprehension } from './comprehension.ts';
 import { viEnums } from './enums.ts';
 
 export const vi = {
@@ -432,4 +433,5 @@ export const vi = {
     testTruncated: ' · đã cắt ({reasons})',
   },
   enums: viEnums,
+  comprehension: viComprehension,
 } as const satisfies Messages;

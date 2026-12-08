@@ -11,6 +11,7 @@ import { SourcePanel } from './SourcePanel.tsx';
 import { TestsPanel } from './TestsPanel.tsx';
 import { TracePanel } from './TracePanel.tsx';
 import type { AiNotesError } from './useAiNotes.ts';
+import type { TrailStep } from './useWorkspaceHistory.ts';
 import type {
   AiStatusResponse,
   AiSynthesisResponse,
@@ -38,6 +39,8 @@ export type MainModel = {
   activeView: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
+  depth: 1 | 2;
+  trail: readonly TrailStep[];
   selectedRelationId: string | null;
   contextCandidates: FollowContextProjection['candidates'];
   contextSearchLoading: boolean;
@@ -47,6 +50,10 @@ export type MainModel = {
   ) => void;
   onRelationKindsChange: (value: ('calls' | 'references')[]) => void;
   onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') => void;
+  onDepthChange: (value: 1 | 2) => void;
+  onJumpTrail: (index: number) => void;
+  onShowProjectMap: () => void;
+  onFilterModule: (directory: string) => void;
   onSelectEvidence: (
     id: string,
     trigger: HTMLButtonElement,
@@ -114,6 +121,15 @@ export function MainRegion({ inert, headingRef, model }: Props) {
                 {root.filePath}:{root.range.start.line}:
                 {root.range.start.column}
               </code>
+              {model.session ? (
+                <button
+                  type="button"
+                  className="btn-ghost small-btn project-map-return-btn"
+                  onClick={model.onShowProjectMap}
+                >
+                  {m.comprehension.projectMapBtn}
+                </button>
+              ) : null}
             </p>
           ) : (
             <p className="muted">{m.main.chooseSymbolPrompt}</p>
@@ -213,9 +229,48 @@ export function MainRegion({ inert, headingRef, model }: Props) {
 
       <div className="pane-body">
         <div className="main-content">
+          {model.trail.length > 1 ? (
+            <nav
+              className="investigation-trail"
+              aria-label={m.comprehension.trailLabel}
+            >
+              <span className="trail-prefix">
+                {m.comprehension.trailPrefix}:
+              </span>
+              <ol className="trail-list">
+                {model.trail.map((step, idx) => {
+                  const isCurrent = idx === model.trail.length - 1;
+                  return (
+                    <li key={`${step.index}-${step.symbol.id}`}>
+                      {idx > 0 ? (
+                        <span className="trail-sep" aria-hidden="true">
+                          ›
+                        </span>
+                      ) : null}
+                      {isCurrent ? (
+                        <span className="trail-current" aria-current="step">
+                          {step.symbol.name}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="trail-step-btn"
+                          title={`${step.symbol.filePath}:${step.symbol.range.start.line}`}
+                          onClick={() => model.onJumpTrail(step.index)}
+                        >
+                          {step.symbol.name}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          ) : null}
           <SourcePanel
             hidden={model.activeView !== 'source'}
             scope={model.scope}
+            session={model.session}
             root={root}
             graph={model.graph}
             projectCount={model.projectCount}
@@ -225,6 +280,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onRetryEvidence={model.onRetryEvidence}
             onSelectEvidence={model.onSelectEvidence}
             onFollowSymbol={model.onFollowSymbol}
+            onFilterModule={model.onFilterModule}
             onOpenTrace={() => model.onViewChange('trace')}
             contextCandidates={model.contextCandidates}
             contextSearchLoading={model.contextSearchLoading}
@@ -244,6 +300,8 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onRelationKindsChange={model.onRelationKindsChange}
             direction={model.direction}
             onDirectionChange={model.onDirectionChange}
+            depth={model.depth}
+            onDepthChange={model.onDepthChange}
             selectedRelationId={model.selectedRelationId}
             onSelectEvidence={model.onSelectEvidence}
             onFollowSymbol={model.onFollowSymbol}

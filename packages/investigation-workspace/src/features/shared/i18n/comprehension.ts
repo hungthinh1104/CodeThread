@@ -1,0 +1,93 @@
+export const enComprehension = {
+  overviewHeading: 'Project map — where to start',
+  overviewLead:
+    'Deterministic static map of this snapshot. Choose an entry point, core hub, or module to start tracing.',
+  statFiles: 'Files',
+  statSymbols: 'Symbols',
+  statExactCalls: 'Exact links',
+  statResolutionRate: 'Resolved',
+  entryPointsHeading: 'Entry points & orchestrators',
+  entryPointsHint:
+    'Functions calling many targets with fewest internal callers — ideal starting points to trace flows.',
+  hotspotsHeading: 'Core hubs (most called)',
+  hotspotsHint:
+    'Shared functions invoked from the most places — understanding these reveals the project spine.',
+  modulesHeading: 'Main modules',
+  modulesHint: 'Select a folder to filter Explorer symbols to that area.',
+  degreeMeta: 'calls {out} · called by {in}',
+  moduleMeta: '{files} files · {symbols} symbols',
+  noEntryPoints: 'No outgoing exact calls recorded in this project.',
+  noHotspots: 'No incoming exact calls recorded in this project.',
+  projectMapBtn: 'Project map',
+  trailLabel: 'Investigation trail',
+  trailPrefix: 'Trail',
+  roleSummary: 'Called by {callers} · Calls {callees}',
+  roleSummaryRefs: ' · References {refs}',
+  roleSummaryUncertain: ' · {count} uncertain',
+  jumpToTargetTitle: 'Jump to {name} ({location})',
+  inspectUncertainTitle: 'Inspect {status} site in Evidence',
+  inlineLensHint:
+    'Select → pills on code lines to jump directly into called functions.',
+  depthLabel: 'Depth',
+  depthDirect: '1 hop (direct)',
+  depthExpanded: '2 hops (expanded)',
+  groupDirectCallers: 'Direct callers — who calls {name} ({count})',
+  groupDirectCallees: 'Direct callees — what {name} calls ({count})',
+  groupExtendedChain: 'Extended chain — hop 2 connections ({count})',
+  hopTag: 'Hop {hop}',
+  colUpstream2: 'Upstream (-2)',
+  colCallers: 'Callers (-1)',
+  colActive: 'Active',
+  colCallees: 'Callees (+1)',
+  colDownstream2: 'Downstream (+2)',
+  edgeInspectTitle: 'Select edge to inspect call-site evidence',
+} as const;
+
+export type ComprehensionMessages = {
+  readonly [Key in keyof typeof enComprehension]: string;
+};
+
+export const viComprehension = {
+  overviewHeading: 'Bản đồ dự án — Bắt đầu đọc từ đâu',
+  overviewLead:
+    'Bản đồ tĩnh xác thực của snapshot hiện tại. Chọn một điểm khởi đầu, hàm lõi hoặc module để đào sâu ngay.',
+  statFiles: 'File',
+  statSymbols: 'Symbol',
+  statExactCalls: 'Liên kết chính xác',
+  statResolutionRate: 'Phân giải tĩnh',
+  entryPointsHeading: 'Điểm khởi đầu & điều phối chính',
+  entryPointsHint:
+    'Các hàm gọi đi nhiều nơi và ít bị gọi nội bộ — điểm tốt nhất để bắt đầu lần theo luồng xử lý.',
+  hotspotsHeading: 'Hàm lõi (được gọi nhiều nhất)',
+  hotspotsHint:
+    'Các hàm dùng chung được nhiều nơi gọi tới — hiểu nhóm này là nắm được xương sống kiến trúc.',
+  modulesHeading: 'Các module chính',
+  modulesHint: 'Bấm vào thư mục để lọc nhanh danh sách symbol trong vùng đó.',
+  degreeMeta: 'gọi tới {out} · được gọi {in}',
+  moduleMeta: '{files} file · {symbols} symbol',
+  noEntryPoints: 'Chưa ghi nhận lời gọi đi chính xác nào trong dự án này.',
+  noHotspots: 'Chưa ghi nhận lời gọi đến chính xác nào trong dự án này.',
+  projectMapBtn: 'Bản đồ dự án',
+  trailLabel: 'Hành trình đào sâu',
+  trailPrefix: 'Hành trình',
+  roleSummary: 'Được gọi bởi {callers} · Gọi tới {callees}',
+  roleSummaryRefs: ' · Tham chiếu {refs}',
+  roleSummaryUncertain: ' · {count} chưa chắc chắn',
+  jumpToTargetTitle: 'Đào sâu vào {name} ({location})',
+  inspectUncertainTitle: 'Xem chứng cứ vị trí {status}',
+  inlineLensHint:
+    'Bấm nhãn → ngay trên dòng code để nhảy trực tiếp vào hàm được gọi.',
+  depthLabel: 'Độ sâu',
+  depthDirect: '1 bước (trực tiếp)',
+  depthExpanded: '2 bước (mở rộng)',
+  groupDirectCallers: 'Gọi trực tiếp vào {name} — Ai gọi hàm này ({count})',
+  groupDirectCallees: '{name} gọi trực tiếp tới ({count})',
+  groupExtendedChain: 'Chuỗi gọi mở rộng — kết nối bước 2 ({count})',
+  hopTag: 'Bước {hop}',
+  colUpstream2: 'Gọi vào (-2)',
+  colCallers: 'Gọi trực tiếp',
+  colActive: 'Đang xem',
+  colCallees: 'Gọi tới',
+  colDownstream2: 'Kế tiếp (+2)',
+  edgeInspectTitle: 'Bấm cạnh để xem đoạn code tại đúng vị trí gọi',
+} as const satisfies ComprehensionMessages;

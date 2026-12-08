@@ -1,3 +1,4 @@
+import { enComprehension } from './comprehension.ts';
 import { enEnums } from './enums.ts';
 
 export const en = {
@@ -431,6 +432,7 @@ export const en = {
     testTruncated: ' · truncated ({reasons})',
   },
   enums: enEnums,
+  comprehension: enComprehension,
 } as const;
 
 export type Messages = {

@@ -3,18 +3,25 @@ import type { BackendFileContentResponse } from '@codethread/contracts';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { ApiFailure, readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
+import { ProjectOverview } from './ProjectOverview.tsx';
 import { errorMessage } from './scoped-api.ts';
+import {
+  buildSourceCallLenses,
+  summarizeDirectConnections,
+} from './source-lenses.ts';
 import type {
   CodeSymbol,
   EvidenceProjection,
   FollowContextProjection,
   GraphProjection,
   Scope,
+  SessionProjection,
 } from './types.ts';
 
 type Props = {
   hidden: boolean;
   scope: Scope | null;
+  session: SessionProjection | null;
   root: CodeSymbol | null;
   graph: GraphProjection | null;
   projectCount: number;
@@ -28,6 +35,7 @@ type Props = {
     relationId?: string,
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
+  onFilterModule: (directory: string) => void;
   onOpenTrace: () => void;
   contextCandidates: FollowContextProjection['candidates'];
   contextSearchLoading: boolean;
@@ -123,50 +131,23 @@ export function SourcePanel(props: Props) {
   }
 
   const graph = props.graph;
-  const connections = useMemo(() => {
-    const callersMap = new Map<string, CodeSymbol>();
-    const callsMap = new Map<string, CodeSymbol>();
-    const refsMap = new Map<string, CodeSymbol>();
-    let nonExactCount = graph?.unknowns.items.length ?? 0;
-    if (root && graph) {
-      const symbolsById = new Map(
-        graph.graph.symbols.map((sym) => [sym.id, sym] as const),
-      );
-      for (const rel of graph.graph.relations) {
-        if (rel.resolution.status !== 'exact') {
-          nonExactCount++;
-          continue;
-        }
-        if (
-          rel.resolution.targetId === root.id &&
-          rel.sourceSymbolId !== root.id
-        ) {
-          const src = symbolsById.get(rel.sourceSymbolId);
-          if (src) callersMap.set(src.id, src);
-        } else if (rel.sourceSymbolId === root.id) {
-          const dst = symbolsById.get(rel.resolution.targetId);
-          if (dst) {
-            if (rel.kind === 'references') refsMap.set(dst.id, dst);
-            else callsMap.set(dst.id, dst);
-          }
-        }
-      }
-    }
-    const callers = [...callersMap.values()];
-    const calls = [...callsMap.values()];
-    const references = [...refsMap.values()];
-    return {
-      callers,
-      calls,
-      references,
-      nonExactCount,
-      hasAny:
-        callers.length > 0 ||
-        calls.length > 0 ||
-        references.length > 0 ||
-        nonExactCount > 0,
-    };
-  }, [root, graph]);
+  const connections = useMemo(
+    () => summarizeDirectConnections(root, graph),
+    [root, graph],
+  );
+
+  const lineLenses = useMemo(
+    () =>
+      buildSourceCallLenses({
+        root,
+        graph,
+        m,
+        format,
+        onFollowSymbol: props.onFollowSymbol,
+        onSelectEvidence: props.onSelectEvidence,
+      }),
+    [root, graph, m, format, props.onFollowSymbol, props.onSelectEvidence],
+  );
 
   return (
     <section
@@ -177,9 +158,42 @@ export function SourcePanel(props: Props) {
       tabIndex={0}
     >
       {!root ? (
-        <div className="empty-workbench">
-          <p className="empty-state-lead">{m.source.noSymbolLead}</p>
-          <p className="empty-state-body">{m.source.noSymbolBody}</p>
+        props.session ? (
+          <ProjectOverview
+            session={props.session}
+            onSelectSymbol={props.onFollowSymbol}
+            onFilterModule={props.onFilterModule}
+          />
+        ) : (
+          <div className="empty-workbench">
+            <p className="empty-state-lead">{m.source.noSymbolLead}</p>
+            <p className="empty-state-body">{m.source.noSymbolBody}</p>
+          </div>
+        )
+      ) : null}
+      {root && graph ? (
+        <div className="symbol-role-strip">
+          <span>
+            {format(m.comprehension.roleSummary, {
+              callers: connections.callers.length,
+              callees: connections.calls.length,
+            })}
+            {connections.references.length > 0
+              ? format(m.comprehension.roleSummaryRefs, {
+                  refs: connections.references.length,
+                })
+              : ''}
+            {connections.nonExactCount > 0
+              ? format(m.comprehension.roleSummaryUncertain, {
+                  count: connections.nonExactCount,
+                })
+              : ''}
+          </span>
+          {lineLenses.size > 0 ? (
+            <span className="muted small">
+              {m.comprehension.inlineLensHint}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {root && props.evidenceLoading ? (
@@ -283,6 +297,7 @@ export function SourcePanel(props: Props) {
                   startLine={1}
                   highlightStartLine={declaration.evidence.range.start.line}
                   highlightEndLine={declaration.evidence.range.end.line}
+                  lineLenses={lineLenses}
                 />
                 <div className="code-frame-footer">
                   <code className="hash">SHA-256 {fullFile.contentHash}</code>
@@ -301,6 +316,7 @@ export function SourcePanel(props: Props) {
               <CodeExcerpt
                 text={declaration.text}
                 startLine={declaration.evidence.range.start.line}
+                lineLenses={lineLenses}
               />
               <div className="code-frame-footer">
                 <code

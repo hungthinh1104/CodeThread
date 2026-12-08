@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { useI18n, type Messages } from '../shared/i18n/index.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
 type Props = {
@@ -10,30 +10,144 @@ type Props = {
 
 type Point = { x: number; y: number };
 
-const nodeWidth = 176;
-const nodeHeight = 56;
+const NODE_WIDTH = 180;
+const NODE_HEIGHT = 56;
+const COL_GAP = 72;
+const ROW_GAP = 22;
+const PAD_X = 20;
+const HEADER_HEIGHT = 34;
 
 function truncateLabel(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+function columnLabel(m: Messages, layer: number): string {
+  if (layer <= -2) return m.comprehension.colUpstream2;
+  if (layer === -1) return m.comprehension.colCallers;
+  if (layer === 0) return m.comprehension.colActive;
+  if (layer === 1) return m.comprehension.colCallees;
+  return m.comprehension.colDownstream2;
+}
+
+function computeLayeredLayout(
+  graph: GraphProjection['graph'],
+  rootSymbolId: string | null | undefined,
+) {
+  const symbols = graph.symbols;
+  const symbolIds = new Set(symbols.map((sym) => sym.id));
+  const exactEdges = graph.relations.filter(
+    (rel) =>
+      rel.resolution.status === 'exact' &&
+      rel.resolution.targetId !== null &&
+      symbolIds.has(rel.sourceSymbolId) &&
+      symbolIds.has(rel.resolution.targetId),
+  );
+
+  const layerById = new Map<string, number>();
+  if (rootSymbolId && symbolIds.has(rootSymbolId)) {
+    layerById.set(rootSymbolId, 0);
+    const outAdj = new Map<string, string[]>();
+    const inAdj = new Map<string, string[]>();
+    for (const rel of exactEdges) {
+      const targetId = rel.resolution.targetId!;
+      if (rel.sourceSymbolId === targetId) continue;
+      const out = outAdj.get(rel.sourceSymbolId) ?? [];
+      out.push(targetId);
+      outAdj.set(rel.sourceSymbolId, out);
+      const inc = inAdj.get(targetId) ?? [];
+      inc.push(rel.sourceSymbolId);
+      inAdj.set(targetId, inc);
+    }
+    const outQueue: [string, number][] = [[rootSymbolId, 0]];
+    for (let i = 0; i < outQueue.length; i++) {
+      const [id, depth] = outQueue[i]!;
+      if (depth >= 2) continue;
+      for (const next of outAdj.get(id) ?? []) {
+        if (!layerById.has(next)) {
+          layerById.set(next, depth + 1);
+          outQueue.push([next, depth + 1]);
+        }
+      }
+    }
+    const inQueue: [string, number][] = [[rootSymbolId, 0]];
+    for (let i = 0; i < inQueue.length; i++) {
+      const [id, depth] = inQueue[i]!;
+      if (depth <= -2) continue;
+      for (const prev of inAdj.get(id) ?? []) {
+        if (!layerById.has(prev)) {
+          layerById.set(prev, depth - 1);
+          inQueue.push([prev, depth - 1]);
+        }
+      }
+    }
+  }
+
+  for (const sym of symbols) {
+    if (!layerById.has(sym.id)) layerById.set(sym.id, 1);
+  }
+
+  const columnsMap = new Map<number, CodeSymbol[]>();
+  for (const sym of symbols) {
+    const layer = layerById.get(sym.id) ?? 0;
+    const list = columnsMap.get(layer) ?? [];
+    list.push(sym);
+    columnsMap.set(layer, list);
+  }
+
+  const sortedLayers = [...columnsMap.keys()].sort((a, b) => a - b);
+  const maxRows = Math.max(
+    1,
+    ...sortedLayers.map((layer) => columnsMap.get(layer)!.length),
+  );
+  const contentHeight = maxRows * NODE_HEIGHT + (maxRows - 1) * ROW_GAP;
+  const positions = new Map<string, Point>();
+  const columns: { layer: number; x: number }[] = [];
+
+  sortedLayers.forEach((layer, colIndex) => {
+    const colSymbols = columnsMap.get(layer)!;
+    const x = PAD_X + colIndex * (NODE_WIDTH + COL_GAP);
+    columns.push({ layer, x });
+    const colHeight =
+      colSymbols.length * NODE_HEIGHT + (colSymbols.length - 1) * ROW_GAP;
+    const startY = HEADER_HEIGHT + Math.round((contentHeight - colHeight) / 2);
+    colSymbols.forEach((sym, rowIndex) => {
+      positions.set(sym.id, {
+        x,
+        y: startY + rowIndex * (NODE_HEIGHT + ROW_GAP),
+      });
+    });
+  });
+
+  const width = Math.max(
+    520,
+    PAD_X * 2 +
+      sortedLayers.length * NODE_WIDTH +
+      Math.max(0, sortedLayers.length - 1) * COL_GAP +
+      24,
+  );
+  const height = HEADER_HEIGHT + contentHeight + 24;
+  return { columns, positions, visibleRelations: exactEdges, width, height };
+}
+
 function edgePath(source: Point, target: Point): string {
   if (source.x === target.x && source.y === target.y) {
-    const right = source.x + nodeWidth;
-    return `M ${right} ${source.y + 14} C ${right + 42} ${source.y - 4}, ${right + 42} ${source.y + 62}, ${right} ${source.y + 44}`;
+    const right = source.x + NODE_WIDTH;
+    return `M ${right} ${source.y + 14} C ${right + 38} ${source.y - 6}, ${right + 38} ${source.y + 62}, ${right} ${source.y + 42}`;
   }
   if (source.x === target.x) {
     const below = target.y > source.y;
-    const x = source.x + nodeWidth / 2;
-    const startY = source.y + (below ? nodeHeight : 0);
-    const endY = target.y + (below ? 0 : nodeHeight);
-    return `M ${x} ${startY} L ${x} ${endY}`;
+    const x = source.x + NODE_WIDTH / 2;
+    const startY = source.y + (below ? NODE_HEIGHT : 0);
+    const endY = target.y + (below ? 0 : NODE_HEIGHT);
+    const bow = below ? 26 : -26;
+    const midY = (startY + endY) / 2;
+    return `M ${x} ${startY} Q ${x + bow} ${midY}, ${x} ${endY}`;
   }
   const toRight = source.x < target.x;
-  const startX = source.x + (toRight ? nodeWidth : 0);
-  const endX = target.x + (toRight ? 0 : nodeWidth);
-  const startY = source.y + nodeHeight / 2;
-  const endY = target.y + nodeHeight / 2;
+  const startX = source.x + (toRight ? NODE_WIDTH : 0);
+  const endX = target.x + (toRight ? 0 : NODE_WIDTH);
+  const startY = source.y + NODE_HEIGHT / 2;
+  const endY = target.y + NODE_HEIGHT / 2;
   const middleX = (startX + endX) / 2;
   return `M ${startX} ${startY} C ${middleX} ${startY}, ${middleX} ${endY}, ${endX} ${endY}`;
 }
@@ -62,20 +176,8 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
   const { m, format } = useI18n();
   const symbols = graph.symbols;
   if (!symbols.length) return null;
-  const positions = new Map<string, Point>();
-  symbols.forEach((symbol, index) => {
-    positions.set(symbol.id, {
-      x: 24 + (index % 2) * 320,
-      y: 24 + Math.floor(index / 2) * 84,
-    });
-  });
-  const visibleRelations = graph.relations.filter(
-    (relation) =>
-      relation.resolution.status === 'exact' &&
-      relation.resolution.targetId !== null &&
-      positions.has(relation.sourceSymbolId) &&
-      positions.has(relation.resolution.targetId),
-  );
+  const { columns, positions, visibleRelations, width, height } =
+    computeLayeredLayout(graph, rootSymbolId);
   if (!visibleRelations.length) {
     return (
       <section
@@ -87,7 +189,6 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       </section>
     );
   }
-  const height = Math.max(96, Math.ceil(symbols.length / 2) * 84 + 16);
   const nameById = new Map(symbols.map((symbol) => [symbol.id, symbol.name]));
   return (
     <section
@@ -120,7 +221,7 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
           className="trace-graph"
           role="group"
           aria-label={`Bounded graph with ${symbols.length} returned symbols and ${visibleRelations.length} exact returned relationships.`}
-          viewBox={`0 0 572 ${height}`}
+          viewBox={`0 0 ${width} ${height}`}
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
@@ -162,13 +263,23 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                   <rect
                     x={point.x + 4}
                     y={point.y + 4}
-                    width={nodeWidth - 8}
-                    height={nodeHeight - 8}
+                    width={NODE_WIDTH - 8}
+                    height={NODE_HEIGHT - 8}
                   />
                 </clipPath>
               );
             })}
           </defs>
+          {columns.map((col) => (
+            <text
+              key={col.layer}
+              x={col.x + 2}
+              y={20}
+              className={`trace-col-label${col.layer === 0 ? ' is-root-col' : ''}`}
+            >
+              {columnLabel(m, col.layer)}
+            </text>
+          ))}
           {visibleRelations.map((relation) => {
             const source = positions.get(relation.sourceSymbolId);
             const targetId = relation.resolution.targetId;
@@ -194,8 +305,8 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                   <title>
                     {relation.kind.toUpperCase()}:{' '}
                     {nameById.get(relation.sourceSymbolId)}
-                    {' to '}
-                    {nameById.get(relation.resolution.targetId)}
+                    {' → '}
+                    {nameById.get(targetId)}
                   </title>
                 </path>
               </g>
@@ -238,20 +349,20 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                 <rect
                   x={point.x}
                   y={point.y}
-                  width={nodeWidth}
-                  height={nodeHeight}
-                  rx="4"
+                  width={NODE_WIDTH}
+                  height={NODE_HEIGHT}
+                  rx="5"
                 />
                 <g clipPath={`url(#trace-node-clip-${index})`}>
                   <text
-                    x={point.x + 9}
+                    x={point.x + 10}
                     y={point.y + 22}
                     className="trace-node-name"
                   >
                     {truncateLabel(symbol.name, 22)}
                   </text>
                   <text
-                    x={point.x + 9}
+                    x={point.x + 10}
                     y={point.y + 42}
                     className="trace-node-location"
                   >
