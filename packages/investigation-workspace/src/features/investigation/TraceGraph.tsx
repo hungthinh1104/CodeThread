@@ -58,32 +58,34 @@ function computeLayeredLayout(
       inc.push(rel.sourceSymbolId);
       inAdj.set(targetId, inc);
     }
-    const outQueue: [string, number][] = [[rootSymbolId, 0]];
-    for (let i = 0; i < outQueue.length; i++) {
-      const [id, depth] = outQueue[i]!;
-      if (depth >= 2) continue;
-      for (const next of outAdj.get(id) ?? []) {
-        if (!layerById.has(next)) {
-          layerById.set(next, depth + 1);
-          outQueue.push([next, depth + 1]);
-        }
+    // 1. Place direct callees (+1) and direct callers (-1) strictly first
+    for (const next of outAdj.get(rootSymbolId) ?? []) {
+      if (!layerById.has(next)) layerById.set(next, 1);
+    }
+    for (const prev of inAdj.get(rootSymbolId) ?? []) {
+      if (!layerById.has(prev)) layerById.set(prev, -1);
+    }
+    // 2. Place hop-2 downstream (+2) and hop-2 upstream (-2)
+    for (const next of outAdj.get(rootSymbolId) ?? []) {
+      for (const hop2 of outAdj.get(next) ?? []) {
+        if (!layerById.has(hop2)) layerById.set(hop2, 2);
+      }
+      for (const coCaller of inAdj.get(next) ?? []) {
+        if (!layerById.has(coCaller)) layerById.set(coCaller, -2);
       }
     }
-    const inQueue: [string, number][] = [[rootSymbolId, 0]];
-    for (let i = 0; i < inQueue.length; i++) {
-      const [id, depth] = inQueue[i]!;
-      if (depth <= -2) continue;
-      for (const prev of inAdj.get(id) ?? []) {
-        if (!layerById.has(prev)) {
-          layerById.set(prev, depth - 1);
-          inQueue.push([prev, depth - 1]);
-        }
+    for (const prev of inAdj.get(rootSymbolId) ?? []) {
+      for (const hop2 of inAdj.get(prev) ?? []) {
+        if (!layerById.has(hop2)) layerById.set(hop2, -2);
+      }
+      for (const sibling of outAdj.get(prev) ?? []) {
+        if (!layerById.has(sibling)) layerById.set(sibling, 2);
       }
     }
   }
 
   for (const sym of symbols) {
-    if (!layerById.has(sym.id)) layerById.set(sym.id, 1);
+    if (!layerById.has(sym.id)) layerById.set(sym.id, 2);
   }
 
   const columnsMap = new Map<number, CodeSymbol[]>();
@@ -107,9 +109,7 @@ function computeLayeredLayout(
     const colSymbols = columnsMap.get(layer)!;
     const x = PAD_X + colIndex * (NODE_WIDTH + COL_GAP);
     columns.push({ layer, x });
-    const colHeight =
-      colSymbols.length * NODE_HEIGHT + (colSymbols.length - 1) * ROW_GAP;
-    const startY = HEADER_HEIGHT + Math.round((contentHeight - colHeight) / 2);
+    const startY = HEADER_HEIGHT + 8;
     colSymbols.forEach((sym, rowIndex) => {
       positions.set(sym.id, {
         x,
@@ -221,6 +221,8 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
           className="trace-graph"
           role="group"
           aria-label={`Bounded graph with ${symbols.length} returned symbols and ${visibleRelations.length} exact returned relationships.`}
+          width={width}
+          height={height}
           viewBox={`0 0 ${width} ${height}`}
           xmlns="http://www.w3.org/2000/svg"
         >
