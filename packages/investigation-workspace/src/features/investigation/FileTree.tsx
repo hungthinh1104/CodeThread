@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { formatFileStatus, useI18n } from '../shared/i18n/index.tsx';
 import type { FilePage } from './types.ts';
 
 type FileItem = FilePage['items'][number];
@@ -73,14 +73,6 @@ export function FileTree({ items, onChooseFile, onFilterFolder }: Props) {
     });
   }
 
-  function formatStatus(status: FileItem['status']): string {
-    return status === 'analyzed'
-      ? m.explorer.statusAnalyzed
-      : status === 'not_analyzed'
-        ? m.explorer.statusNotAnalyzed
-        : status.replace('_', ' ');
-  }
-
   function renderNode(node: FolderNode, depth: number) {
     const sortedFolders = [...node.folders.values()]
       .map(compactFolder)
@@ -143,8 +135,11 @@ export function FileTree({ items, onChooseFile, onFilterFolder }: Props) {
                 onClick={() => onChooseFile(file)}
               >
                 <code>{baseName}</code>
-                <span className={`status-text status-${file.status}`}>
-                  {formatStatus(file.status)}
+                <span
+                  className={`status-text status-${file.status}`}
+                  title={file.status}
+                >
+                  {formatFileStatus(m, file.status)}
                 </span>
               </button>
             </li>

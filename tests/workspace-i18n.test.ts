@@ -8,6 +8,23 @@ import {
   LOCALE_STORAGE_KEY,
   MESSAGE_CATALOGS,
 } from '../packages/investigation-workspace/src/features/shared/i18n/format.ts';
+import {
+  formatActivationResult,
+  formatAppliedLimitKey,
+  formatCapabilityName,
+  formatCoverageStatus,
+  formatFileStatus,
+  formatProjectStatus,
+  formatRejectedKind,
+  formatResolutionStatus,
+  formatScanState,
+  formatServiceState,
+  formatSymbolKind,
+  formatTestLinkKind,
+  formatTestParameterization,
+  formatTestStepKind,
+  formatTruncationReason,
+} from '../packages/investigation-workspace/src/features/shared/i18n/labels.ts';
 import { vi } from '../packages/investigation-workspace/src/features/shared/i18n/vi.ts';
 import { startWorkspaceApp } from './browser/workspace-app.ts';
 
@@ -62,6 +79,57 @@ describe('workspace i18n catalogs & formatter', () => {
     );
     expect(formatMessage('Keep {unknown} token', {})).toBe(
       'Keep {unknown} token',
+    );
+  });
+
+  it('normalizes backend enum keys into human labels across EN and VI with safe fallbacks', () => {
+    expect(formatScanState(en, 'succeeded')).toBe('Succeeded');
+    expect(formatScanState(vi, 'succeeded')).toBe('Hoàn tất');
+    expect(formatScanState(vi, 'queued')).toBe('Đang chờ');
+
+    expect(formatActivationResult(en, 'activated')).toBe('Activated');
+    expect(formatActivationResult(vi, 'activated')).toBe('Đang kích hoạt');
+    expect(formatActivationResult(vi, 'not_eligible')).toBe('Không kích hoạt');
+
+    expect(formatProjectStatus(en, 'ready')).toBe('Ready');
+    expect(formatProjectStatus(vi, 'ready')).toBe('Sẵn sàng');
+    expect(formatProjectStatus(vi, 'solution')).toBe('Cấu hình tổng hợp');
+    expect(formatProjectStatus(vi, 'invalid')).toBe('Không hợp lệ');
+    expect(formatProjectStatus(vi, 'not_analyzed')).toBe('Chưa phân tích');
+
+    expect(formatServiceState(en, 'ready')).toBe('ready');
+    expect(formatServiceState(vi, 'ready')).toBe('sẵn sàng');
+    expect(formatServiceState(vi, 'unavailable')).toBe('không khả dụng');
+
+    expect(formatResolutionStatus(en, 'exact')).toBe('exact');
+    expect(formatResolutionStatus(vi, 'exact')).toBe('chính xác');
+    expect(formatResolutionStatus(vi, 'ambiguous')).toBe('mơ hồ');
+    expect(formatResolutionStatus(vi, 'unsupported')).toBe('chưa hỗ trợ');
+
+    expect(formatCoverageStatus(en, 'not_analyzed')).toBe('not analyzed');
+    expect(formatCoverageStatus(vi, 'full')).toBe('đầy đủ');
+    expect(formatCoverageStatus(vi, 'complete')).toBe('đầy đủ');
+
+    expect(formatTruncationReason(vi, 'result_limit')).toBe('giới hạn kết quả');
+    expect(formatSymbolKind(en, 'function')).toBe('function');
+    expect(formatSymbolKind(vi, 'function')).toBe('hàm');
+    expect(formatCapabilityName(vi, 'direct_calls.v1')).toBe(
+      'Lời gọi trực tiếp',
+    );
+    expect(formatAppliedLimitKey(vi, 'maxDepth')).toBe('Độ sâu tối đa');
+    expect(formatTestStepKind(vi, 'assertion')).toBe('Kiểm định');
+    expect(formatTestLinkKind(vi, 'call')).toBe('Lời gọi');
+    expect(formatTestParameterization(vi, 'each')).toBe('Tham số hóa (each)');
+    expect(formatRejectedKind(vi, 'claim')).toBe('Nhận định');
+    expect(formatFileStatus(vi, 'analyzed')).toBe('đã phân tích');
+    expect(formatFileStatus(vi, 'excluded')).toBe('loại trừ');
+
+    // Unknown backend keys fall back cleanly without raw underscores/version tags
+    expect(formatCapabilityName(vi, 'custom_feature.v2')).toBe(
+      'custom feature',
+    );
+    expect(formatAppliedLimitKey(vi, 'maxCustomItems')).toBe(
+      'Max Custom Items',
     );
   });
 });
@@ -188,11 +256,13 @@ describe('workspace i18n switcher (EN / VI)', () => {
         .innerText();
       expect(evidenceText).toContain('Chứng cứ khai báo');
 
-      // Verify Trace & Paths tabs reflect Vietnamese
+      // Verify Trace & Paths tabs reflect Vietnamese and normalized BE labels
       await page.locator('#trace-tab').click();
       const traceText = await page.locator('#trace-panel').innerText();
       expect(traceText).toContain('Chiều');
       expect(traceText).toContain('Xem vị trí gọi');
+      expect(traceText).toContain('chính xác');
+      expect(traceText).not.toContain('not_analyzed');
 
       await page.locator('#paths-tab').click();
       const pathsText = await page.locator('#paths-panel').innerText();
@@ -236,8 +306,29 @@ describe('workspace i18n switcher (EN / VI)', () => {
         .getByRole('button', { name: 'Pull từ Git', exact: true })
         .waitFor();
       await page.locator('#scan-scope-input').waitFor();
+      await page.locator('.state-badge').first().waitFor();
+      const repoScreenText = await page.locator('body').innerText();
+      expect(repoScreenText).toMatch(/sẵn sàng/i);
+      expect(repoScreenText).toMatch(/hoàn tất/i);
+      expect(repoScreenText).toContain('Đang kích hoạt');
 
-      // Switch back to English and verify restoration
+      // Navigate to Scan Detail and confirm normalized Vietnamese states & metadata labels
+      await page
+        .getByRole('link', { name: 'Xem bản quét hiện tại', exact: true })
+        .click();
+      await page.locator('#scan-lifecycle-heading').waitFor();
+      await page.locator('.scan-status-banner').waitFor();
+      await page.locator('.relation-resolution').first().waitFor();
+      const scanText = await page.locator('body').innerText();
+      expect(scanText).toMatch(/hoàn tất/i);
+      expect(scanText).toContain('Đang kích hoạt');
+      expect(scanText).toMatch(/mã bản quét/i);
+      expect(scanText).toContain('Sẵn sàng');
+      expect(scanText).not.toContain('Activation:');
+
+      // Return to Repositories and switch back to English to verify restoration
+      await page.locator('#nav-repositories').click();
+      await page.locator('#intake-heading').waitFor();
       await page
         .locator('.locale-switcher')
         .getByRole('button', { name: 'EN', exact: true })

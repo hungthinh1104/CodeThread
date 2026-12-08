@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatCoverageStatus,
+  formatSymbolKind,
+  formatTruncationReason,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import {
   errorMessage,
@@ -274,8 +279,8 @@ export function PathsPanel(props: Props) {
                     >
                       <strong>{candidate.name}</strong>
                       <span>
-                        {candidate.kind} · {candidate.filePath}:
-                        {candidate.range.start.line}
+                        {formatSymbolKind(m, candidate.kind)} ·{' '}
+                        {candidate.filePath}:{candidate.range.start.line}
                       </span>
                     </button>
                   </li>
@@ -304,12 +309,7 @@ export function PathsPanel(props: Props) {
                   <span>{m.trace.evidenceBasisStatic}</span>
                   <span>
                     {format(m.trace.coverage, {
-                      coverage:
-                        result.meta.coverage === 'complete'
-                          ? m.trace.coverageComplete
-                          : result.meta.coverage === 'partial'
-                            ? m.trace.coveragePartial
-                            : result.meta.coverage,
+                      coverage: formatCoverageStatus(m, result.meta.coverage),
                     })}
                   </span>
                   <span>
@@ -317,15 +317,7 @@ export function PathsPanel(props: Props) {
                       ? format(m.trace.truncated, {
                           reasons: result.meta.truncationReasons
                             .map((reason: string) =>
-                              reason === 'result_limit'
-                                ? m.trace.reasonResultLimit
-                                : reason === 'depth_limit'
-                                  ? m.trace.reasonDepthLimit
-                                  : reason === 'node_limit'
-                                    ? m.trace.reasonNodeLimit
-                                    : reason === 'edge_limit'
-                                      ? m.trace.reasonEdgeLimit
-                                      : reason.replace(/_/g, ' '),
+                              formatTruncationReason(m, reason),
                             )
                             .join(', '),
                         })

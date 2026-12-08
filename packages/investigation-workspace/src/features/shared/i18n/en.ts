@@ -1,3 +1,5 @@
+import { enEnums } from './enums.ts';
+
 export const en = {
   common: {
     previous: 'Previous',
@@ -379,7 +381,56 @@ export const en = {
     statusPolling: 'Active scan · polling status',
     statusPaused: 'Active scan · polling paused',
     statusComplete: 'Immutable scan record',
+    activationLabel: 'Activation:',
+    staleNotice:
+      'This scan succeeded but is stale — a newer generation is active on this repository.',
+    pollingActive: 'Polling status automatically while active…',
+    pollingPausedMsg:
+      'Automatic polling paused after repeated errors. Select Refresh to resume.',
+    metaRepository: 'Repository',
+    metaScanId: 'Scan ID',
+    metaRepoId: 'Repo ID',
+    metaRevision: 'Revision',
+    metaCommit: 'Commit',
+    metaTree: 'Tree',
+    metaGeneration: 'Generation',
+    metaCreated: 'Created',
+    metaUpdated: 'Updated',
+    notPinnedYet: 'not pinned yet',
+    generationAttempt: '{generation} (attempt {attempt})',
+    diagnosticsSummary: 'Diagnostics ({count})',
+    snapshotPrefix: 'Snapshot {id}',
+    executablePrefix: 'executable · ',
+    noFilesMatchFilter: 'No files on this page match “{query}”.',
+    metadataLoadFailedProjects:
+      'Scan metadata could not be loaded. Retry the status check to inspect project contexts.',
+    metadataLoadFailedFiles:
+      'Scan metadata could not be loaded. Retry the status check to inspect input files.',
+    noScanSelected: 'No scan selected.',
+    noFilesActive: 'Pinned input files will appear once acquisition completes.',
+    noFilesDone: 'No input files were recorded for this scan.',
+    queuedNotice: 'Queued scan {id} ({state})',
+    repoGenScanned: 'Gen {generation} · scanned · ready to investigate',
+    repoGenUnscanned: 'Gen {generation} · no scan yet · run a scan',
+    scanRowGenAttempt: 'Gen {generation} · attempt {attempt}',
+    omittedUnknowns: '{count} more uncertain observations are omitted.',
+    boundsTruncated: 'truncated ({reasons})',
+    boundsOmitted: 'omitted {items}',
+    boundsRedacted: '{count} excerpt(s) redacted',
+    boundsSymbols: '{count} symbols',
+    boundsRelations: '{count} relations',
+    boundsExcerpts: '{count} excerpts',
+    boundsDiagnostics: '{count} diagnostics',
+    testsStaticNotice:
+      'Static syntax and type links from the pinned commit. Tests are not executed.',
+    filterBtn: 'Filter',
+    topLevelTest: 'Top-level test',
+    staticLinksCount: '{count} static link(s)',
+    testSummaryStats: '{steps} steps · {links} links · {symbols} symbols',
+    testDownstreamCalls: ' · {count} downstream calls',
+    testTruncated: ' · truncated ({reasons})',
   },
+  enums: enEnums,
 } as const;
 
 export type Messages = {

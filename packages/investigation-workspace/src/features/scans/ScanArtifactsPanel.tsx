@@ -5,7 +5,7 @@ import type {
   ScanProjectRecord,
   ScanRecord,
 } from '../shared/admin-api.ts';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { formatProjectStatus, useI18n } from '../shared/i18n/index.tsx';
 
 type Props = {
   scan: ScanRecord | null;
@@ -117,8 +117,9 @@ export function ScanArtifactsPanel(props: Props) {
                         <div className="relation-head">
                           <strong
                             className={`relation-resolution ${project.status === 'ready' ? 'status-exact' : 'status-uncertain'}`}
+                            title={project.status}
                           >
-                            {project.status}
+                            {formatProjectStatus(m, project.status)}
                           </strong>
                           <code className="relation-location">
                             {project.project_id}
@@ -128,12 +129,18 @@ export function ScanArtifactsPanel(props: Props) {
                           {project.project_label}
                         </span>
                         {project.snapshot_id ? (
-                          <code>Snapshot {project.snapshot_id}</code>
+                          <code>
+                            {format(m.scan.snapshotPrefix, {
+                              id: project.snapshot_id,
+                            })}
+                          </code>
                         ) : null}
                         {project.diagnostics.length ? (
                           <details className="diagnostics">
                             <summary>
-                              Diagnostics ({project.diagnostics.length})
+                              {format(m.scan.diagnosticsSummary, {
+                                count: project.diagnostics.length,
+                              })}
                             </summary>
                             <ul>
                               {project.diagnostics.map((d, index) => (
@@ -167,8 +174,8 @@ export function ScanArtifactsPanel(props: Props) {
                     ? props.scanLoading
                       ? m.scan.loadingScan
                       : props.scanError
-                        ? 'Scan metadata could not be loaded. Retry the status check to inspect project contexts.'
-                        : 'No scan selected.'
+                        ? m.scan.metadataLoadFailedProjects
+                        : m.scan.noScanSelected
                     : isActiveState
                       ? m.scan.noProjectsActive
                       : m.scan.noProjectsDone}
@@ -226,7 +233,7 @@ export function ScanArtifactsPanel(props: Props) {
                             <span className="relation-flow">{file.path}</span>
                             <code>
                               {file.git_mode === '100755'
-                                ? 'executable · '
+                                ? m.scan.executablePrefix
                                 : ''}
                               SHA-256 {file.content_hash.slice(0, 16)}… · blob{' '}
                               {file.git_blob_oid.slice(0, 12)}
@@ -237,7 +244,9 @@ export function ScanArtifactsPanel(props: Props) {
                     </ol>
                   ) : (
                     <p className="muted small">
-                      No files on this page match “{fileFilter.trim()}”.
+                      {format(m.scan.noFilesMatchFilter, {
+                        query: fileFilter.trim(),
+                      })}
                     </p>
                   )}
                   <nav className="pager" aria-label="Scan input file pages">
@@ -281,11 +290,11 @@ export function ScanArtifactsPanel(props: Props) {
                     ? props.scanLoading
                       ? m.scan.loadingScan
                       : props.scanError
-                        ? 'Scan metadata could not be loaded. Retry the status check to inspect input files.'
-                        : 'No scan selected.'
+                        ? m.scan.metadataLoadFailedFiles
+                        : m.scan.noScanSelected
                     : isActiveState
-                      ? 'Pinned input files will appear once acquisition completes.'
-                      : 'No input files were recorded for this scan.'}
+                      ? m.scan.noFilesActive
+                      : m.scan.noFilesDone}
                 </p>
               ) : null}
             </section>

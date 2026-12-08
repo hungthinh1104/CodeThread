@@ -6,7 +6,11 @@ import type {
   ListTestsResponse,
   TestTrace,
 } from '@codethread/contracts';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatTestParameterization,
+  formatTruncationReason,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import { errorMessage } from './scoped-api.ts';
 import { TestTraceDetail } from './TestTraceDetail.tsx';
@@ -24,14 +28,6 @@ type Props = {
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
 };
-
-function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
-}
-
-function humanizeToken(value: string): string {
-  return value.replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase());
-}
 
 export function TestsPanel({
   hidden,
@@ -215,10 +211,7 @@ export function TestsPanel({
       hidden={hidden}
       tabIndex={0}
     >
-      <p className="muted small">
-        Static syntax and type links from the pinned commit. Tests are not
-        executed.
-      </p>
+      <p className="muted small">{m.scan.testsStaticNotice}</p>
 
       {!scope ? (
         <div className="empty-workbench">
@@ -257,11 +250,9 @@ export function TestsPanel({
                             {test.suitePath.length
                               ? `${test.suitePath.join(' › ')} · `
                               : ''}
-                            {plural(
-                              links.length,
-                              'static link',
-                              'static links',
-                            )}
+                            {format(m.scan.staticLinksCount, {
+                              count: links.length,
+                            })}
                           </span>
                           <code>
                             {test.filePath}:{test.range.start.line}
@@ -273,7 +264,10 @@ export function TestsPanel({
                   {symbolTests.meta.truncated ? (
                     <p className="muted small">
                       Showing first {symbolTests.items.length} matches (
-                      {symbolTests.meta.truncationReasons.join(', ')}).
+                      {symbolTests.meta.truncationReasons
+                        .map((reason) => formatTruncationReason(m, reason))
+                        .join(', ')}
+                      ).
                     </p>
                   ) : null}
                 </>
@@ -311,7 +305,7 @@ export function TestsPanel({
                   className="btn-subtle"
                   disabled={testsLoading}
                 >
-                  Filter
+                  {m.scan.filterBtn}
                 </button>
               </form>
             </div>
@@ -347,9 +341,9 @@ export function TestsPanel({
                         <span>
                           {test.suitePath.length
                             ? test.suitePath.join(' › ')
-                            : 'Top-level test'}
+                            : m.scan.topLevelTest}
                           {test.parameterization !== 'none'
-                            ? ` · ${humanizeToken(test.parameterization)}`
+                            ? ` · ${formatTestParameterization(m, test.parameterization)}`
                             : ''}
                         </span>
                         <code>
@@ -362,8 +356,10 @@ export function TestsPanel({
                 {tests.meta.truncated ? (
                   <p className="muted small">
                     Showing first {tests.items.length} tests (
-                    {tests.meta.truncationReasons.join(', ')}). Refine the
-                    filter to narrow results.
+                    {tests.meta.truncationReasons
+                      .map((reason) => formatTruncationReason(m, reason))
+                      .join(', ')}
+                    ). Refine the filter to narrow results.
                   </p>
                 ) : null}
               </>

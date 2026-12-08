@@ -1,4 +1,5 @@
 import type { Messages } from './en.ts';
+import { viEnums } from './enums.ts';
 
 export const vi = {
   common: {
@@ -381,5 +382,54 @@ export const vi = {
     statusPolling: 'Bản quét đang chạy · tự động cập nhật',
     statusPaused: 'Bản quét đang chạy · tạm dừng cập nhật',
     statusComplete: 'Bản ghi quét bất biến',
+    activationLabel: 'Kích hoạt:',
+    staleNotice:
+      'Bản quét này thành công nhưng đã cũ — kho mã hiện đang dùng thế hệ mới hơn.',
+    pollingActive: 'Đang tự động cập nhật trạng thái bản quét…',
+    pollingPausedMsg:
+      'Đã tạm dừng tự động cập nhật do lỗi lặp lại. Bấm Làm mới để tiếp tục.',
+    metaRepository: 'Kho mã',
+    metaScanId: 'Mã bản quét',
+    metaRepoId: 'Mã kho',
+    metaRevision: 'Phiên bản',
+    metaCommit: 'Commit',
+    metaTree: 'Cây Git',
+    metaGeneration: 'Thế hệ',
+    metaCreated: 'Tạo lúc',
+    metaUpdated: 'Cập nhật',
+    notPinnedYet: 'chưa chốt commit',
+    generationAttempt: '{generation} (lần {attempt})',
+    diagnosticsSummary: 'Cảnh báo ({count})',
+    snapshotPrefix: 'Snapshot {id}',
+    executablePrefix: 'thực thi · ',
+    noFilesMatchFilter: 'Không có file nào trên trang này khớp “{query}”.',
+    metadataLoadFailedProjects:
+      'Không tải được thông tin bản quét. Hãy thử làm mới để xem ngữ cảnh dự án.',
+    metadataLoadFailedFiles:
+      'Không tải được thông tin bản quét. Hãy thử làm mới để xem danh sách file.',
+    noScanSelected: 'Chưa chọn bản quét nào.',
+    noFilesActive: 'Danh sách file sẽ xuất hiện sau khi đọc xong nguồn Git.',
+    noFilesDone: 'Không ghi nhận file đầu vào nào cho bản quét này.',
+    queuedNotice: 'Đã xếp hàng bản quét {id} ({state})',
+    repoGenScanned: 'Thế hệ {generation} · đã quét · sẵn sàng điều tra',
+    repoGenUnscanned: 'Thế hệ {generation} · chưa quét · hãy chạy bản quét',
+    scanRowGenAttempt: 'Thế hệ {generation} · lần {attempt}',
+    omittedUnknowns: 'Còn {count} quan sát chưa xác định khác bị ẩn.',
+    boundsTruncated: 'đã cắt giới hạn ({reasons})',
+    boundsOmitted: 'đã lược bỏ {items}',
+    boundsRedacted: 'đã che bí mật {count} trích đoạn',
+    boundsSymbols: '{count} symbol',
+    boundsRelations: '{count} quan hệ',
+    boundsExcerpts: '{count} trích đoạn',
+    boundsDiagnostics: '{count} chẩn đoán',
+    testsStaticNotice:
+      'Liên kết cú pháp và kiểu tĩnh từ commit đã chốt. Không chạy test thật.',
+    filterBtn: 'Lọc',
+    topLevelTest: 'Test cấp gốc',
+    staticLinksCount: '{count} liên kết tĩnh',
+    testSummaryStats: '{steps} bước · {links} liên kết · {symbols} symbol',
+    testDownstreamCalls: ' · {count} lời gọi kế tiếp',
+    testTruncated: ' · đã cắt ({reasons})',
   },
+  enums: viEnums,
 } as const satisfies Messages;

@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import type { TestTrace } from '@codethread/contracts';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatResolutionStatus,
+  formatSymbolKind,
+  formatTestLinkKind,
+  formatTestStepKind,
+  formatTruncationReason,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import type { CodeSymbol } from './types.ts';
 
 const PHASE_ORDER = [
@@ -10,14 +17,6 @@ const PHASE_ORDER = [
   'afterEach',
   'afterAll',
 ] as const;
-
-function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
-}
-
-function humanizeToken(value: string): string {
-  return value.replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase());
-}
 
 type Props = {
   trace: TestTrace;
@@ -83,14 +82,22 @@ export function TestTraceDetail({
         </button>
       </div>
       <p className="muted small">
-        {plural(trace.steps.length, 'step', 'steps')} ·{' '}
-        {plural(trace.links.length, 'link', 'links')} ·{' '}
-        {plural(trace.symbols.length, 'symbol', 'symbols')}
+        {format(m.scan.testSummaryStats, {
+          steps: trace.steps.length,
+          links: trace.links.length,
+          symbols: trace.symbols.length,
+        })}
         {trace.relations.length > 0
-          ? ` · ${plural(trace.relations.length, 'downstream call', 'downstream calls')}`
+          ? format(m.scan.testDownstreamCalls, {
+              count: trace.relations.length,
+            })
           : ''}
         {trace.meta.truncated
-          ? ` · truncated (${trace.meta.truncationReasons.map((reason) => reason.replace(/_/g, ' ')).join(', ')})`
+          ? format(m.scan.testTruncated, {
+              reasons: trace.meta.truncationReasons
+                .map((reason) => formatTruncationReason(m, reason))
+                .join(', '),
+            })
           : ''}
       </p>
       {PHASE_ORDER.map((phase) => {
@@ -105,7 +112,9 @@ export function TestTraceDetail({
                 return (
                   <li key={step.id} className="trace-step-item">
                     <div className="trace-row">
-                      <span className="badge">{humanizeToken(step.kind)}</span>
+                      <span className="badge" title={step.kind}>
+                        {formatTestStepKind(m, step.kind)}
+                      </span>
                       <span>
                         {format(m.tests.stepLabel, {
                           number: step.syntaxOrdinal + 1,
@@ -135,11 +144,17 @@ export function TestTraceDetail({
                               : undefined;
                           return (
                             <li key={link.id} className="trace-row">
-                              <span className="badge">
-                                {humanizeToken(link.kind)}
+                              <span className="badge" title={link.kind}>
+                                {formatTestLinkKind(m, link.kind)}
                               </span>
-                              <span className="badge">
-                                {link.resolution.status}
+                              <span
+                                className="badge"
+                                title={link.resolution.status}
+                              >
+                                {formatResolutionStatus(
+                                  m,
+                                  link.resolution.status,
+                                )}
                               </span>
                               {target ? (
                                 <button
@@ -147,8 +162,9 @@ export function TestTraceDetail({
                                   className="btn-subtle small-btn"
                                   onClick={() => onFollowSymbol(target)}
                                 >
-                                  {target.kind} {target.name} ({target.filePath}
-                                  :{target.range.start.line})
+                                  {formatSymbolKind(m, target.kind)}{' '}
+                                  {target.name} ({target.filePath}:
+                                  {target.range.start.line})
                                 </button>
                               ) : (
                                 <span className="muted small">

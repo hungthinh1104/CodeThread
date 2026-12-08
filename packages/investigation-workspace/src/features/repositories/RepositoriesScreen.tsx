@@ -15,7 +15,7 @@ import {
   type ScanRecord,
 } from '../shared/admin-api.ts';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { formatScanState, useI18n } from '../shared/i18n/index.tsx';
 import { HealthSummary, useStandaloneTheme } from '../shared/StatusChrome.tsx';
 import { RepositoryScansPanel } from './RepositoryScansPanel.tsx';
 
@@ -212,7 +212,12 @@ export function RepositoriesScreen() {
         pathPrefixes,
       );
       if (selectedRepoIdRef.current === repoId) {
-        setScanNotice(`Queued scan ${scan.id.slice(0, 8)} (${scan.state})`);
+        setScanNotice(
+          format(m.scan.queuedNotice, {
+            id: scan.id.slice(0, 8),
+            state: formatScanState(m, scan.state),
+          }),
+        );
         await Promise.all([loadScans(repoId), refreshAll()]);
       } else {
         await refreshAll();
@@ -405,10 +410,12 @@ export function RepositoriesScreen() {
                         >
                           <strong>{repo.label}</strong>
                           <span>
-                            Gen {repo.generation} ·{' '}
-                            {repo.activeScanId
-                              ? 'scanned · ready to investigate'
-                              : 'no scan yet · run a scan'}
+                            {format(
+                              repo.activeScanId
+                                ? m.scan.repoGenScanned
+                                : m.scan.repoGenUnscanned,
+                              { generation: repo.generation },
+                            )}
                           </span>
                           <code>{repo.id}</code>
                         </button>

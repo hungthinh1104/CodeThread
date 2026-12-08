@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { formatProjectStatus, useI18n } from '../shared/i18n/index.tsx';
 import type {
   ProjectContexts,
   RepositoryItem,
@@ -90,7 +90,7 @@ export function ContextSection(props: Props) {
             value={item.id}
             disabled={item.status !== 'ready' || item.snapshotId === null}
           >
-            {item.label} — {item.status}
+            {item.label} — {formatProjectStatus(m, item.status)}
             {item.diagnosticCount > 0
               ? format(m.explorer.diagnosticsCount, {
                   count: item.diagnosticCount,
@@ -109,9 +109,12 @@ export function ContextSection(props: Props) {
           <ul>
             {unavailableProjects.map((item) => (
               <li key={item.id}>
-                <strong>{item.label}</strong> — {item.status}
+                <strong>{item.label}</strong> —{' '}
+                {formatProjectStatus(m, item.status)}
                 {item.snapshotId ? (
-                  <code>Snapshot {item.snapshotId}</code>
+                  <code>
+                    {format(m.scan.snapshotPrefix, { id: item.snapshotId })}
+                  </code>
                 ) : null}
                 {item.diagnostics.map((diagnostic, index) => (
                   <span key={`${diagnostic.code}-${index}`}>

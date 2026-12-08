@@ -1,5 +1,12 @@
 import { useMemo } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatMessage,
+  formatRejectedKind,
+  formatResolutionStatus,
+  formatTruncationReason,
+  useI18n,
+  type Messages,
+} from '../shared/i18n/index.tsx';
 import type {
   AiSynthesisResponse,
   CodeSymbol,
@@ -9,24 +16,40 @@ import type {
 
 type ClaimType = AiSynthesisResponse['claims'][number]['claimType'];
 
-function formatContextBounds(notes: AiSynthesisResponse): string | null {
+function formatContextBounds(
+  notes: AiSynthesisResponse,
+  m: Messages,
+  format: typeof formatMessage,
+): string | null {
   const parts: string[] = [];
   if (notes.context.truncated) {
     const reasons = notes.context.truncationReasons
-      .map((reason) => reason.replace(/_/g, ' '))
+      .map((reason) => formatTruncationReason(m, reason))
       .join(', ');
-    parts.push(`truncated (${reasons})`);
+    parts.push(format(m.scan.boundsTruncated, { reasons }));
   }
   const { omitted } = notes.context;
   const dropped = [
-    omitted.symbols > 0 ? `${omitted.symbols} symbols` : null,
-    omitted.relations > 0 ? `${omitted.relations} relations` : null,
-    omitted.excerpts > 0 ? `${omitted.excerpts} excerpts` : null,
-    omitted.diagnostics > 0 ? `${omitted.diagnostics} diagnostics` : null,
+    omitted.symbols > 0
+      ? format(m.scan.boundsSymbols, { count: omitted.symbols })
+      : null,
+    omitted.relations > 0
+      ? format(m.scan.boundsRelations, { count: omitted.relations })
+      : null,
+    omitted.excerpts > 0
+      ? format(m.scan.boundsExcerpts, { count: omitted.excerpts })
+      : null,
+    omitted.diagnostics > 0
+      ? format(m.scan.boundsDiagnostics, { count: omitted.diagnostics })
+      : null,
   ].filter((entry): entry is string => entry !== null);
-  if (dropped.length > 0) parts.push(`omitted ${dropped.join(', ')}`);
+  if (dropped.length > 0) {
+    parts.push(format(m.scan.boundsOmitted, { items: dropped.join(', ') }));
+  }
   if (notes.context.redactedExcerpts > 0) {
-    parts.push(`${notes.context.redactedExcerpts} excerpt(s) redacted`);
+    parts.push(
+      format(m.scan.boundsRedacted, { count: notes.context.redactedExcerpts }),
+    );
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -100,7 +123,7 @@ export function NotesResult(props: Props) {
     return `${base}:${ref.range.start.line}`;
   }
 
-  const boundsNotice = formatContextBounds(notes);
+  const boundsNotice = formatContextBounds(notes, m, format);
 
   return (
     <div className="notes-result">
@@ -170,8 +193,10 @@ export function NotesResult(props: Props) {
                             ? `relation-kind kind-${rel.kind}`
                             : 'relation-kind notes-relation-non-exact'
                         }
+                        title={rel.resolution.status}
                       >
-                        {rel.kind.toUpperCase()} · {rel.resolution.status}
+                        {rel.kind.toUpperCase()} ·{' '}
+                        {formatResolutionStatus(m, rel.resolution.status)}
                       </span>
                     );
                   })}
@@ -284,7 +309,7 @@ export function NotesResult(props: Props) {
             {notes.verification.rejectedItems.map((item, idx) => (
               <li key={idx}>
                 <strong>
-                  {item.kind} #{item.index + 1}:
+                  {formatRejectedKind(m, item.kind)} #{item.index + 1}:
                 </strong>{' '}
                 <code>{item.reasons.join(', ')}</code>
               </li>

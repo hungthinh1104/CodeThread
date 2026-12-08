@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import { formatSymbolKind, useI18n } from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import { NotesResult } from './NotesResult.tsx';
 import { unwrapScoped, type ApiResponse } from './scoped-api.ts';
@@ -293,8 +293,8 @@ export function NotesPanel(props: Props) {
                           >
                             <strong>{candidate.name}</strong>
                             <span>
-                              {candidate.kind} · {candidate.filePath}:
-                              {candidate.range.start.line}
+                              {formatSymbolKind(m, candidate.kind)} ·{' '}
+                              {candidate.filePath}:{candidate.range.start.line}
                             </span>
                           </button>
                         </li>

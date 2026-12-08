@@ -1,5 +1,9 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatFileStatus,
+  formatSymbolKind,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { ContextSection } from './ContextSection.tsx';
 import { FileTree } from './FileTree.tsx';
 import type {
@@ -189,8 +193,11 @@ export function ExplorerRegion({
                     >
                       <span className="symbol-result-head">
                         <strong>{item.symbol.name}</strong>
-                        <span className="symbol-kind-pill">
-                          {item.symbol.kind}
+                        <span
+                          className="symbol-kind-pill"
+                          title={item.symbol.kind}
+                        >
+                          {formatSymbolKind(m, item.symbol.kind)}
                         </span>
                       </span>
                       {model.searchMode === 'repository' ? (
@@ -315,12 +322,11 @@ export function ExplorerRegion({
                       onClick={() => model.onChooseFile(file)}
                     >
                       <code>{file.path}</code>
-                      <span className={`status-text status-${file.status}`}>
-                        {file.status === 'analyzed'
-                          ? m.explorer.statusAnalyzed
-                          : file.status === 'not_analyzed'
-                            ? m.explorer.statusNotAnalyzed
-                            : file.status.replace('_', ' ')}
+                      <span
+                        className={`status-text status-${file.status}`}
+                        title={file.status}
+                      >
+                        {formatFileStatus(m, file.status)}
                       </span>
                       {file.analysisReason ? (
                         <span>{file.analysisReason}</span>

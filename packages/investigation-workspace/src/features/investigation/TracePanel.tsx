@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatAppliedLimitKey,
+  formatCoverageStatus,
+  formatResolutionStatus,
+  formatTruncationReason,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { TraceGraph } from './TraceGraph.tsx';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
@@ -34,26 +40,6 @@ export function TracePanel(props: Props) {
     setShowAllUnknowns(false);
   }, [root?.id]);
 
-  const formatCoverage = (value: string) =>
-    value === 'complete'
-      ? m.trace.coverageComplete
-      : value === 'partial'
-        ? m.trace.coveragePartial
-        : value;
-  const formatReason = (reason: string) => {
-    switch (reason) {
-      case 'result_limit':
-        return m.trace.reasonResultLimit;
-      case 'depth_limit':
-        return m.trace.reasonDepthLimit;
-      case 'node_limit':
-        return m.trace.reasonNodeLimit;
-      case 'edge_limit':
-        return m.trace.reasonEdgeLimit;
-      default:
-        return reason.replace(/_/g, ' ');
-    }
-  };
   const graph = graphProjection?.graph;
   const { symbolById, evidenceById } = useMemo(
     () => ({
@@ -137,14 +123,14 @@ export function TracePanel(props: Props) {
             <span>{m.trace.evidenceBasisStatic}</span>
             <span>
               {format(m.trace.coverage, {
-                coverage: formatCoverage(graph.meta.coverage),
+                coverage: formatCoverageStatus(m, graph.meta.coverage),
               })}
             </span>
             <span>
               {graph.meta.truncated
                 ? format(m.trace.truncated, {
                     reasons: graph.meta.truncationReasons
-                      .map(formatReason)
+                      .map((reason) => formatTruncationReason(m, reason))
                       .join(', '),
                   })
                 : m.trace.notTruncated}
@@ -155,11 +141,7 @@ export function TracePanel(props: Props) {
             <dl className="limits-list">
               {Object.entries(graph.meta.appliedLimits).map(([key, value]) => (
                 <div key={key} className="limits-row">
-                  <dt>
-                    {key
-                      .replace(/([A-Z])/g, ' $1')
-                      .replace(/^./, (ch) => ch.toUpperCase())}
-                  </dt>
+                  <dt title={key}>{formatAppliedLimitKey(m, key)}</dt>
                   <dd>{String(value)}</dd>
                 </div>
               ))}
@@ -210,8 +192,11 @@ export function TracePanel(props: Props) {
                     <strong className={`relation-kind kind-${relation.kind}`}>
                       {relation.kind.toUpperCase()}
                     </strong>
-                    <span className={`relation-resolution ${resolutionClass}`}>
-                      {relation.resolution.status}
+                    <span
+                      className={`relation-resolution ${resolutionClass}`}
+                      title={relation.resolution.status}
+                    >
+                      {formatResolutionStatus(m, relation.resolution.status)}
                     </span>
                     {source ? (
                       <code className="relation-location">
@@ -275,8 +260,11 @@ export function TracePanel(props: Props) {
               >
                 <div className="relation-body">
                   <div className="relation-head">
-                    <strong className="relation-resolution status-uncertain">
-                      {item.status}
+                    <strong
+                      className="relation-resolution status-uncertain"
+                      title={item.status}
+                    >
+                      {formatResolutionStatus(m, item.status)}
                     </strong>
                     {item.diagnostic?.code ? (
                       <code className="relation-location">
@@ -325,9 +313,11 @@ export function TracePanel(props: Props) {
           {graphProjection.unknowns.total >
           graphProjection.unknowns.items.length ? (
             <p className="notice warning">
-              {graphProjection.unknowns.total -
-                graphProjection.unknowns.items.length}{' '}
-              more uncertain observations are omitted.
+              {format(m.scan.omittedUnknowns, {
+                count:
+                  graphProjection.unknowns.total -
+                  graphProjection.unknowns.items.length,
+              })}
             </p>
           ) : null}
         </section>

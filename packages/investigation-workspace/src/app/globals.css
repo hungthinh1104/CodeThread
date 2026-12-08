@@ -1366,6 +1366,11 @@ pre {
   font-size: 0.73rem;
 }
 
+.folder-file-btn .status-text {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .repo-intake-tabs {
   margin-bottom: 10px;
 }

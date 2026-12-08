@@ -11,13 +11,22 @@ import {
 } from 'react';
 import { en, type Messages } from './en.ts';
 import {
+  formatDateTime,
   formatMessage,
   LOCALE_STORAGE_KEY,
   MESSAGE_CATALOGS,
   type Locale,
 } from './format.ts';
 
-export { formatMessage, LOCALE_STORAGE_KEY, MESSAGE_CATALOGS, type Locale };
+export {
+  formatDateTime,
+  formatMessage,
+  LOCALE_STORAGE_KEY,
+  MESSAGE_CATALOGS,
+  type Locale,
+  type Messages,
+};
+export * from './labels.ts';
 
 type I18nContextValue = {
   locale: Locale;

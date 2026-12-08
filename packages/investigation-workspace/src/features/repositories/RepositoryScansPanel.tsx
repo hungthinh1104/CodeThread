@@ -4,21 +4,12 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { RepositoryItem } from '../investigation/types.ts';
 import type { HealthStatus, ScanRecord } from '../shared/admin-api.ts';
-import { useI18n } from '../shared/i18n/index.tsx';
+import {
+  formatActivationResult,
+  formatDateTime,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { ScanStateBadge } from '../shared/StatusChrome.tsx';
-
-function formatTimestamp(iso: string, locale: 'en' | 'vi'): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : undefined, {
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    ...(locale === 'vi' ? { hour12: false } : {}),
-  }).format(date);
-}
 
 type Props = {
   selectedRepo: RepositoryItem | undefined;
@@ -240,15 +231,24 @@ export function RepositoryScansPanel(props: Props) {
                           <div className="relation-head">
                             <ScanStateBadge state={scan.state} />
                             {scan.activation_result ? (
-                              <span className="relation-resolution">
-                                {scan.activation_result}
+                              <span
+                                className="relation-resolution"
+                                title={scan.activation_result}
+                              >
+                                {formatActivationResult(
+                                  m,
+                                  scan.activation_result,
+                                )}
                               </span>
                             ) : null}
                             <code className="relation-location">
-                              Gen {scan.generation} · attempt {scan.attempt}
+                              {format(m.scan.scanRowGenAttempt, {
+                                generation: scan.generation,
+                                attempt: scan.attempt,
+                              })}
                             </code>
                             <span className="muted small">
-                              {formatTimestamp(scan.created_at, locale)}
+                              {formatDateTime(scan.created_at, locale, false)}
                             </span>
                           </div>
                           <span className="relation-flow">

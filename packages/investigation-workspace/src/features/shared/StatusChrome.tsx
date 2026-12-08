@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ThemePreference } from '../investigation/useWorkbenchLayout.ts';
 import type { HealthStatus, ScanState } from './admin-api.ts';
-import { useI18n } from './i18n/index.tsx';
+import { formatScanState, formatServiceState, useI18n } from './i18n/index.tsx';
 
 const STORAGE_KEY = 'codethread-workspace-layout-v1';
 
@@ -80,6 +80,7 @@ export function ThemeSwitcher({
 }
 
 export function ScanStateBadge({ state }: { state: ScanState }) {
+  const { m } = useI18n();
   const tone =
     state === 'succeeded'
       ? 'state-ready'
@@ -88,7 +89,11 @@ export function ScanStateBadge({ state }: { state: ScanState }) {
         : state === 'cancelled'
           ? 'state-muted'
           : 'state-active';
-  return <span className={`state-badge ${tone}`}>{state}</span>;
+  return (
+    <span className={`state-badge ${tone}`} title={state}>
+      {formatScanState(m, state)}
+    </span>
+  );
 }
 
 export function HealthSummary({
@@ -113,7 +118,7 @@ export function HealthSummary({
     <ul className="coverage-checks" aria-label={m.status.backendReadiness}>
       <li className="check-complete">
         <span className="check-label">{m.status.api}</span>
-        <span className="check-state">{health.api}</span>
+        <span className="check-state">{formatServiceState(m, health.api)}</span>
       </li>
       <li
         className={
@@ -121,7 +126,9 @@ export function HealthSummary({
         }
       >
         <span className="check-label">{m.status.database}</span>
-        <span className="check-state">{health.database}</span>
+        <span className="check-state">
+          {formatServiceState(m, health.database)}
+        </span>
       </li>
       <li
         className={
@@ -129,7 +136,9 @@ export function HealthSummary({
         }
       >
         <span className="check-label">{m.status.worker}</span>
-        <span className="check-state">{health.worker}</span>
+        <span className="check-state">
+          {formatServiceState(m, health.worker)}
+        </span>
       </li>
       <li className={health.ready ? 'check-complete' : 'check-incomplete'}>
         <span className="check-label">{m.status.overall}</span>
