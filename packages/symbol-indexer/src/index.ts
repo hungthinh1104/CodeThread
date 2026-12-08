@@ -1,10 +1,13 @@
 export { analyzeManifest } from './manifest.js';
 export { analyzerBuildHash } from './analyzer-build.js';
 export { analyzeProject } from './project.js';
+export { createProjectAnalysisSession } from './project-session.js';
 export { planRepositoryProjects } from './project-plan.js';
 export { PROJECT_LIMITS } from './project-types.js';
 export type {
   ProjectAnalysisInput,
+  ProjectAnalysisSession,
+  ProjectAnalysisSessionInput,
   ProjectEnvironment,
   RepositoryProject,
   RepositoryProjectPlan,

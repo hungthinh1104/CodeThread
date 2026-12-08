@@ -2,7 +2,7 @@ import { AiError } from './errors.ts';
 
 export const DEFAULT_GEMINI_BASE_URL =
   'https://generativelanguage.googleapis.com/v1beta';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_OPENAI_COMPATIBLE_BASE_URL = 'http://127.0.0.1:11434/v1';
 export const DEFAULT_OPENAI_COMPATIBLE_MODEL = 'qwen2.5-coder:7b';
 export const DEFAULT_AI_TIMEOUT_MS = 15_000;

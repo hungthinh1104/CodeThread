@@ -1,5 +1,6 @@
 import { ApiFailure, readViewer } from './api.ts';
 import type {
+  CodeSymbol,
   EvidenceProjection,
   FollowContextProjection,
   GraphProjection,
@@ -8,6 +9,7 @@ import type {
   Scope,
   SearchState,
   SessionProjection,
+  SymbolPage,
   WorkspaceMetadata,
 } from './types.ts';
 import type { NavigationEntry } from './useWorkspaceHistory.ts';
@@ -83,6 +85,18 @@ export function errorMessage(error: unknown): string {
   return 'The local Investigation Workspace request failed.';
 }
 
+export function hasProjectionEvidence(
+  id: string,
+  graph: GraphProjection | null,
+  selected: CodeSymbol | null,
+): boolean {
+  return Boolean(
+    selected?.declarationEvidenceId === id ||
+    graph?.graph.evidenceRefs.some((item) => item.id === id) ||
+    graph?.unknowns.items.some((item) => item.evidenceId === id),
+  );
+}
+
 export function evidenceId(item: EvidenceProjection['items'][number]): string {
   return item.status === 'available' ? item.evidence.id : item.evidenceId;
 }
@@ -102,6 +116,25 @@ export function projectScope(
   };
 }
 
+export function resolveFileProjectId(
+  fileProjectIds: readonly string[],
+  activeProjectId: string | undefined,
+  projects: ProjectContexts | null,
+): string | undefined {
+  const isReady = (id: string) =>
+    projects?.items.some(
+      (item) => item.id === id && item.status === 'ready' && item.snapshotId,
+    ) ?? false;
+  if (
+    activeProjectId &&
+    fileProjectIds.includes(activeProjectId) &&
+    isReady(activeProjectId)
+  ) {
+    return activeProjectId;
+  }
+  return fileProjectIds.find(isReady);
+}
+
 export async function readSession(scope: Scope): Promise<SessionProjection> {
   return unwrapScoped(
     await readViewer<ApiResponse<SessionProjection>>(scope.scanId, 'session', {
@@ -117,6 +150,7 @@ export async function readGraph(
   scope: Scope,
   kinds: NavigationEntry['relationKinds'],
   direction: NavigationEntry['direction'],
+  depth: 1 | 2 = 2,
 ): Promise<GraphProjection> {
   return unwrapScoped(
     await readViewer<ApiResponse<GraphProjection>>(scope.scanId, 'neighbors', {
@@ -126,7 +160,7 @@ export async function readGraph(
         symbolId,
         direction,
         relationKinds: kinds,
-        depth: 2,
+        depth,
         nodeLimit: 50,
       },
     }),
@@ -170,6 +204,25 @@ export async function readFollowContexts(
     },
   );
   return unwrapScoped(response, scope);
+}
+
+export async function readFirstFileSymbol(
+  filePath: string,
+  scope: Scope,
+): Promise<CodeSymbol | null> {
+  const response = await readViewer<ApiResponse<SymbolPage>>(
+    scope.scanId,
+    'symbols',
+    {
+      projectId: scope.projectId,
+      request: {
+        query: filePath.length > 256 ? filePath.slice(-256) : filePath,
+        offset: 0,
+      },
+    },
+  );
+  const page = unwrapScoped(response, scope);
+  return page.items.find((sym) => sym.filePath === filePath) ?? null;
 }
 
 export async function readSymbolPaths(

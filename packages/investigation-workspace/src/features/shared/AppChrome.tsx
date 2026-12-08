@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { readRememberedWorkspaceScan } from '../investigation/api.ts';
 import type { ThemePreference } from '../investigation/useWorkbenchLayout.ts';
+import { LanguageSwitcher, useI18n } from './i18n/index.tsx';
 import { ThemeSwitcher } from './StatusChrome.tsx';
 
 export type WorkspaceScreen = 'investigate' | 'repositories' | 'scan';
@@ -25,6 +26,7 @@ export function AppHeader({
   actions,
   inert,
 }: AppHeaderProps) {
+  const { m } = useI18n();
   const [rememberedScanId, setRememberedScanId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,14 +44,14 @@ export function AppHeader({
           </Link>
           <h1 className="sr-only">{title}</h1>
         </div>
-        <nav className="screen-nav" aria-label="Primary navigation">
+        <nav className="screen-nav" aria-label={m.nav.primaryLabel}>
           <Link
             id="nav-investigate"
             className={`screen-nav-link${screen === 'investigate' ? ' is-active' : ''}`}
             href="/"
             aria-current={screen === 'investigate' ? 'page' : undefined}
           >
-            Investigate
+            {m.nav.investigate}
           </Link>
           <Link
             id="nav-repositories"
@@ -57,7 +59,7 @@ export function AppHeader({
             href="/repositories"
             aria-current={screen === 'repositories' ? 'page' : undefined}
           >
-            Repositories
+            {m.nav.repositories}
           </Link>
           {scanLinkId ? (
             <Link
@@ -66,16 +68,16 @@ export function AppHeader({
               href={`/scans/${scanLinkId}`}
               aria-current={screen === 'scan' ? 'page' : undefined}
             >
-              Scan
+              {m.nav.scan}
             </Link>
           ) : (
             <span
               id="nav-scan"
               className="screen-nav-link is-disabled"
               aria-disabled="true"
-              title="Select a scanned repository first"
+              title={m.nav.scanDisabledTitle}
             >
-              Scan
+              {m.nav.scan}
             </span>
           )}
         </nav>
@@ -111,6 +113,7 @@ export function AppStatusBar({
       </div>
       <div className="status-right">
         {rightExtra}
+        <LanguageSwitcher />
         <ThemeSwitcher theme={theme} onChange={onThemeChange} />
       </div>
     </footer>

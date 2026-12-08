@@ -6,10 +6,15 @@ import {
   COMPILER_PROFILE,
 } from '@codethread/symbol-indexer';
 import { PostgresError } from 'postgres';
+import {
+  cloneRemoteRepository,
+  pullLocalRepository,
+} from '../git-source/remote.ts';
 import { acquireGitRepository } from '../git-source/repository-intake.ts';
+import { GitSourceError } from '../git-source/types.ts';
 import { analyzeGitRepository } from '../investigation/repository-session.ts';
 import { allowedRepository, digest } from './config.ts';
-import { requestHash } from './database.ts';
+import { requestHash, withScanRead } from './database.ts';
 import type { Database } from './database.ts';
 import type { WorkerLease } from './worker-lease.ts';
 import { persistScan } from './scan-persistence.ts';
@@ -55,6 +60,21 @@ const configurationHash = digest(
   }),
 );
 
+function isTransientPostgresError(error: unknown): boolean {
+  if (!(error instanceof PostgresError)) return false;
+  const code = error.code;
+  if (!code) return true;
+  return (
+    code === '40001' ||
+    code === '40P01' ||
+    code === '55P03' ||
+    code === '57014' ||
+    code.startsWith('08') ||
+    code.startsWith('53') ||
+    code.startsWith('57P')
+  );
+}
+
 export class ScanService {
   private stopped = false;
   private workerRunning = false;
@@ -80,6 +100,7 @@ export class ScanService {
   } | null = null;
   private currentController: AbortController | null = null;
   private currentJobId: string | null = null;
+  private readonly recentCancelled = new Set<string>();
   private readonly db: Database;
   private readonly config: BackendConfig;
   private readonly worker: WorkerLease | undefined;
@@ -193,6 +214,58 @@ export class ScanService {
       VALUES(${id},${safe})`;
     return { id, locator: safe };
   }
+  async clone(remoteUrl: string, name?: string) {
+    try {
+      const cloned = await cloneRemoteRepository({
+        remoteUrl,
+        allowedRoot: this.config.root,
+        ...(name ? { name } : {}),
+      });
+      const id = randomUUID();
+      await this.db`INSERT INTO codethread.repository(id,local_locator)
+        VALUES(${id},${cloned.locator})`;
+      return {
+        id,
+        locator: cloned.locator,
+        remoteUrl: cloned.remoteUrl,
+        commitId: cloned.commitId,
+      };
+    } catch (error) {
+      if (error instanceof GitSourceError) {
+        const status =
+          error.code === 'INVALID_REPOSITORY' ||
+          error.code === 'INVALID_SELECTION'
+            ? 400
+            : error.code === 'GIT_TIMEOUT'
+              ? 504
+              : 502;
+        throw new ServiceError(status, error.code, error.message);
+      }
+      throw error;
+    }
+  }
+  async pull(rawId: string) {
+    const id = rawId.toLowerCase();
+    const row = await this.repository(id);
+    try {
+      const pulled = await pullLocalRepository({
+        repositoryPath: row.locator as string,
+        allowedRoot: this.config.root,
+      });
+      return { repositoryId: id, ...pulled };
+    } catch (error) {
+      if (error instanceof GitSourceError) {
+        const status =
+          error.code === 'INVALID_REPOSITORY'
+            ? 400
+            : error.code === 'GIT_TIMEOUT'
+              ? 504
+              : 502;
+        throw new ServiceError(status, error.code, error.message);
+      }
+      throw error;
+    }
+  }
   async repositories() {
     return this.db`SELECT id, local_locator AS locator, desired_generation,
       active_job_id FROM codethread.repository ORDER BY created_at DESC LIMIT 50`;
@@ -213,7 +286,17 @@ export class ScanService {
       FROM codethread.scan_job WHERE repository_id=${repositoryId}
       ORDER BY created_at DESC, id DESC LIMIT 25`;
   }
-  async accept(id: string, revision: string, idempotencyKey: string) {
+  async accept(
+    rawId: string,
+    revision: string,
+    idempotencyKey: string,
+    rawPathPrefixes?: readonly string[],
+  ) {
+    const id = rawId.toLowerCase();
+    const pathPrefixes =
+      rawPathPrefixes && rawPathPrefixes.length > 0
+        ? [...new Set(rawPathPrefixes)].sort()
+        : null;
     const reqHash = requestHash({
       repositoryId: id,
       revision,
@@ -221,6 +304,7 @@ export class ScanService {
       analyzerVersion,
       analyzerBuildHash: this.config.analyzerBuildHash,
       scope: 'repository',
+      ...(pathPrefixes ? { pathPrefixes } : {}),
     });
     return this.db.begin(async (tx) => {
       const db = tx as unknown as Database;
@@ -231,17 +315,18 @@ export class ScanService {
       if (!repo)
         throw new ServiceError(404, 'NOT_FOUND', 'Repository not found');
       const existing = (
-        await db`SELECT id,request_hash,state,analyzer_version,analyzer_build_hash FROM codethread.scan_job
+        await db`SELECT id,request_hash,state,configuration_hash,analyzer_version,analyzer_build_hash FROM codethread.scan_job
         WHERE repository_id=${id} AND idempotency_key=${idempotencyKey}`
       )[0];
       if (existing) {
         const originalBuildRequestHash = requestHash({
           repositoryId: id,
           revision,
-          configurationHash,
+          configurationHash: existing.configuration_hash,
           analyzerVersion: existing.analyzer_version,
           analyzerBuildHash: existing.analyzer_build_hash,
           scope: 'repository',
+          ...(pathPrefixes ? { pathPrefixes } : {}),
         });
         if (existing.request_hash !== originalBuildRequestHash)
           throw new ServiceError(
@@ -281,17 +366,16 @@ export class ScanService {
       await db`UPDATE codethread.repository SET desired_generation=${generation.toString()},
         updated_at=now() WHERE id=${id}`;
       await db`INSERT INTO codethread.scan_job (id,repository_id,generation,idempotency_key,
-        request_hash,revision_selector,configuration_hash,analyzer_version,analyzer_build_hash,state)
+        request_hash,revision_selector,path_prefixes,configuration_hash,analyzer_version,analyzer_build_hash,state)
         VALUES(${jobId},${id},${generation.toString()},${idempotencyKey},${reqHash},
-          ${revision},${configurationHash},${analyzerVersion},
+          ${revision},${pathPrefixes},${configurationHash},${analyzerVersion},
           ${this.config.analyzerBuildHash},'queued')`;
       return { id: jobId, repositoryId: id, state: 'queued', reused: false };
     });
   }
-  async job(id: string) {
+  async job(id: string, db = this.db) {
     const row = (
-      await this
-        .db`SELECT id,repository_id,generation,state,attempt,revision_selector,
+      await db`SELECT id,repository_id,generation,state,attempt,revision_selector,
       git_commit_oid,git_tree_oid,activation_result,error_code,error_message,created_at,updated_at
       FROM codethread.scan_job WHERE id=${id}`
     )[0];
@@ -299,27 +383,33 @@ export class ScanService {
     return row;
   }
   async projects(jobId: string) {
-    await this.job(jobId);
-    return this
-      .db`SELECT project_id,project_label,status,snapshot_id,diagnostics
-      FROM codethread.scan_project WHERE scan_job_id=${jobId} ORDER BY project_label,project_id LIMIT 32`;
+    return withScanRead(this.db, jobId, async (db) => {
+      await this.job(jobId, db);
+      return db`SELECT project_id,project_label,status,snapshot_id,diagnostics
+        FROM codethread.scan_project WHERE scan_job_id=${jobId}
+        ORDER BY project_label COLLATE "C",project_id COLLATE "C" LIMIT 32`;
+    });
   }
   async files(jobId: string, offset: number) {
-    await this.job(jobId);
-    const count =
-      (
-        await this
-          .db`SELECT count(*)::integer AS total FROM codethread.scan_input_file
-      WHERE scan_job_id=${jobId}`
-      )[0]?.total ?? 0;
-    const items = await this.db`SELECT path,content_hash,git_blob_oid,git_mode
-      FROM codethread.scan_input_file WHERE scan_job_id=${jobId}
-      ORDER BY path COLLATE "C" LIMIT 50 OFFSET ${offset}`;
-    return {
-      items,
-      total: count,
-      nextOffset: offset + items.length < count ? offset + items.length : null,
-    };
+    return withScanRead(this.db, jobId, async (db) => {
+      await this.job(jobId, db);
+      const count =
+        (
+          await db`SELECT count(*)::integer AS total FROM codethread.scan_input_file
+        WHERE scan_job_id=${jobId}`
+        )[0]?.total ?? 0;
+      const items = await db`SELECT path,content_hash,git_blob_oid,git_mode
+        FROM codethread.scan_input_file WHERE scan_job_id=${jobId}
+        ORDER BY path COLLATE "C" LIMIT 50 OFFSET ${offset}`;
+      return {
+        items,
+        total: count,
+        nextOffset:
+          items.length > 0 && offset + items.length < count
+            ? offset + items.length
+            : null,
+      };
+    });
   }
   async publishedSnapshot(jobId: string, projectId: string, db = this.db) {
     const row = (
@@ -342,7 +432,8 @@ export class ScanService {
       );
     return row.snapshot_id as string;
   }
-  async cancel(id: string) {
+  async cancel(rawId: string) {
+    const id = rawId.toLowerCase();
     const rows = await this
       .db`UPDATE codethread.scan_job SET state='cancelled',updated_at=now()
       WHERE id=${id} AND state IN ('queued','running') RETURNING id`;
@@ -352,6 +443,11 @@ export class ScanService {
         'NOT_CANCELLABLE',
         'Scan is missing or terminal',
       );
+    this.recentCancelled.add(id);
+    if (this.recentCancelled.size > 64) {
+      const oldest = this.recentCancelled.values().next().value;
+      if (oldest) this.recentCancelled.delete(oldest);
+    }
     if (this.currentJobId === id) this.currentController?.abort();
     return { id, state: 'cancelled' };
   }
@@ -411,6 +507,9 @@ export class ScanService {
           repository_id: row.repository_id as string,
           generation: String(row.generation),
           revision_selector: row.revision_selector as string,
+          path_prefixes: Array.isArray(row.path_prefixes)
+            ? (row.path_prefixes as string[])
+            : null,
           attempt,
           git_object_format: row.git_object_format as 'sha1' | 'sha256' | null,
           git_commit_oid: row.git_commit_oid as string | null,
@@ -430,9 +529,11 @@ export class ScanService {
     this.workerPolled = true;
     if (!job) return 'idle';
     if ('exhausted' in job) return 'failed';
+    const jobId = String(job.id).toLowerCase();
+    if (this.stopped || this.recentCancelled.delete(jobId)) return 'failed';
     const controller = new AbortController();
     this.currentController = controller;
-    this.currentJobId = job.id as string;
+    this.currentJobId = jobId;
     const generation = String(job.generation),
       attempt = Number(job.attempt),
       pinnedCommit = job.git_commit_oid as string | null,
@@ -463,6 +564,9 @@ export class ScanService {
         repositoryPath: locator,
         repositoryId: job.repository_id as string,
         revision: pin?.commitId ?? (job.revision_selector as string),
+        ...(job.path_prefixes?.length
+          ? { pathPrefixes: job.path_prefixes }
+          : {}),
         signal: controller.signal,
       };
       let resolvedPin: {
@@ -531,7 +635,8 @@ export class ScanService {
       return 'completed';
     } catch (e) {
       this.verifyCurrentBuild();
-      if (e instanceof PostgresError) this.processingFailure = true;
+      const transientPg = isTransientPostgresError(e);
+      if (transientPg) this.processingFailure = true;
       const code =
         e instanceof Error && 'code' in e && typeof e.code === 'string'
           ? e.code
@@ -545,12 +650,12 @@ export class ScanService {
           attempt,
           code,
           message,
-          retry: e instanceof PostgresError,
+          retry: transientPg,
           attempts: 0,
         };
         await this.settleFailure();
       }
-      if (e instanceof PostgresError) {
+      if (transientPg) {
         throw e;
       }
       return 'failed';

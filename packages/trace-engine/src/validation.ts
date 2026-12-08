@@ -15,6 +15,7 @@ import { ensure, sameRange, TraceError, unique } from './fact-integrity.js';
 import { validateSources } from './source-validation.js';
 import type { RetainedSource } from './source-validation.js';
 import { validateGraph } from './graph-validation.js';
+import { validateTestFacts } from './test-validation.js';
 
 export function validateFacts(
   facts: AnalysisFacts,
@@ -65,6 +66,7 @@ function validate(
   const sources = validateSources(facts, reader, limits);
   validateGraph(facts, sources);
   validateObservations(facts);
+  validateTestFacts(facts);
   return sources;
 }
 

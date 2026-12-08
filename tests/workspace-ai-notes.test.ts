@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import type { AiContextPacket } from '@codethread/contracts';
 import { analyzeManifest, COMPILER_PROFILE } from '@codethread/symbol-indexer';
 import { createInvestigation } from '@codethread/trace-engine';
 import { createMockProvider } from '../scripts/ai/index.ts';
@@ -79,14 +78,31 @@ function createInMemoryAiService() {
   };
 
   const provider = createMockProvider(async (input) => {
-    const packet = JSON.parse(
-      input.userPrompt.split('\n\n').at(-1)!,
-    ) as AiContextPacket;
+    const packet = JSON.parse(input.userPrompt.split('\n\n').at(-1)!) as {
+      symbols: { id: string; name: string }[];
+      relations: {
+        id: string;
+        from: string;
+        to: string | null;
+        siteEv: string;
+      }[];
+    };
     const isPath = input.userPrompt.includes('Task: explain_path');
-    const firstRel = packet.relations[0]!;
-    const targetSym = packet.symbols.find(
-      (sym) => sym.id === firstRel.targetSymbolId,
-    );
+    const entrySym = packet.symbols.find((sym) => sym.name === 'entry')!;
+    const midSym = packet.symbols.find((sym) => sym.name === 'mid');
+    const leafSym = packet.symbols.find((sym) => sym.name === 'leaf');
+    const entryToMid =
+      packet.relations.find((rel) => rel.from === entrySym.id) ??
+      packet.relations[0]!;
+    const midToLeaf =
+      isPath && midSym && leafSym
+        ? packet.relations.find(
+            (rel) => rel.from === midSym.id && rel.to === leafSym.id,
+          )
+        : undefined;
+    const stepTarget = isPath && leafSym ? leafSym : midSym;
+    const stepEvidence =
+      isPath && midToLeaf ? midToLeaf.siteEv : entryToMid.siteEv;
     return {
       summary: isPath
         ? 'entry reaches leaf through mid via two exact static calls.'
@@ -98,28 +114,43 @@ function createInMemoryAiService() {
             : 'entry statically calls mid.',
           claimType: 'observed_fact',
           assertedRelation: 'exact_call',
-          evidenceIds: [firstRel.siteEvidenceId],
-          symbolIds: [firstRel.sourceSymbolId, firstRel.targetSymbolId!],
-          relationIds: [firstRel.id],
+          evidenceIds: [entryToMid.siteEv],
+          symbolIds: [entryToMid.from, entryToMid.to!],
+          relationIds: [entryToMid.id],
           diagnosticIds: [],
         },
+        ...(isPath && midToLeaf
+          ? [
+              {
+                text: 'mid statically calls leaf as the second hop.',
+                claimType: 'observed_fact',
+                assertedRelation: 'exact_call',
+                evidenceIds: [midToLeaf.siteEv],
+                symbolIds: [midToLeaf.from, midToLeaf.to!],
+                relationIds: [midToLeaf.id],
+                diagnosticIds: [],
+              },
+            ]
+          : []),
         {
           // Deliberately ungrounded claim to prove verifier drops it and discloses rejection.
           text: 'entry executes at runtime on every HTTP request.',
           claimType: 'observed_fact',
           assertedRelation: 'exact_call',
-          evidenceIds: [firstRel.siteEvidenceId],
-          symbolIds: [firstRel.sourceSymbolId],
-          relationIds: [firstRel.id],
+          evidenceIds: [entryToMid.siteEv],
+          symbolIds: [entryToMid.from],
+          relationIds: [entryToMid.id],
           diagnosticIds: [],
         },
       ],
-      nextSteps: targetSym
+      nextSteps: stepTarget
         ? [
             {
-              symbolId: targetSym.id,
-              reason: 'Inspect mid to follow its outgoing call to leaf.',
-              supportingEvidenceIds: [firstRel.siteEvidenceId],
+              symbolId: stepTarget.id,
+              reason: isPath
+                ? 'Inspect leaf to see final string normalization.'
+                : 'Inspect mid to follow its outgoing call to leaf.',
+              supportingEvidenceIds: [stepEvidence],
             },
           ]
         : [],
@@ -224,6 +255,8 @@ describe('Investigation Workspace optional AI Notes tab (CT-AI-001)', () => {
         .getByText('entry statically calls mid in src/pipeline.ts.')
         .waitFor();
       await notesPanel.getByText('entry statically calls mid.').waitFor();
+      await notesPanel.getByText('Observed fact').first().waitFor();
+      await notesPanel.getByText(/Scope: both · CALLS/).waitFor();
       await notesPanel.getByText('Verified 1 of 2 claims').waitFor();
 
       // Verify rejected runtime-overclaim was dropped and disclosed.
@@ -239,7 +272,7 @@ describe('Investigation Workspace optional AI Notes tab (CT-AI-001)', () => {
       await inspector.getByText(/mid\(value\)/).waitFor();
       expect(await notesTab.getAttribute('aria-selected')).toBe('true');
 
-      // Use Explain path shortcut from Paths tab.
+      // Use Explain path shortcut from Paths tab and verify multi-hop citations & deep target Follow resolve cleanly without raw UUIDs.
       await page.getByRole('tab', { name: 'Paths' }).click();
       await page
         .locator('#paths-panel .paths-candidate-list button', {
@@ -254,9 +287,17 @@ describe('Investigation Workspace optional AI Notes tab (CT-AI-001)', () => {
       await notesPanel
         .getByText('entry reaches leaf through mid via two exact static calls.')
         .waitFor();
+      await notesPanel
+        .getByText('mid statically calls leaf as the second hop.')
+        .waitFor();
+      await notesPanel.getByRole('button', { name: 'Follow leaf' }).waitFor();
+      await notesPanel.getByRole('button', { name: 'Change target' }).waitFor();
+      expect(await notesPanel.locator('.paths-candidate-list').count()).toBe(0);
+      expect(await notesPanel.innerText()).not.toContain('ev:');
 
-      // Switching symbols clears stale notes cleanly.
-      await page.getByRole('button', { name: /leaf.*function/ }).click();
+      // Changing Trace filter clears stale notes cleanly.
+      await page.getByRole('tab', { name: 'Trace' }).click();
+      await page.getByLabel('Direction').selectOption('outgoing');
       await notesTab.click();
       await notesPanel.getByText('No generated notes yet').waitFor();
       expect(
@@ -266,6 +307,11 @@ describe('Investigation Workspace optional AI Notes tab (CT-AI-001)', () => {
           )
           .count(),
       ).toBe(0);
+
+      // Switching symbols clears stale notes cleanly.
+      await page.getByRole('button', { name: /leaf.*function/ }).click();
+      await notesTab.click();
+      await notesPanel.getByText('No generated notes yet').waitFor();
     } finally {
       await browser.close();
       await app.close();

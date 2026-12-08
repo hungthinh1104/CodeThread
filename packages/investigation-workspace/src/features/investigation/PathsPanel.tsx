@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatCoverageStatus,
+  formatSymbolKind,
+  formatTruncationReason,
+  useI18n,
+} from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import {
   errorMessage,
@@ -27,10 +33,15 @@ type Props = {
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
   aiEnabled?: boolean;
-  onExplainPath?: (target: CodeSymbol, depth: number) => void;
+  onExplainPath?: (
+    target: CodeSymbol,
+    depth: number,
+    projection: PathsProjection,
+  ) => void;
 };
 
 export function PathsPanel(props: Props) {
+  const { m, format } = useI18n();
   const { root, scope } = props;
   const [targetQuery, setTargetQuery] = useState('');
   const [candidates, setCandidates] = useState<CodeSymbol[]>([]);
@@ -49,11 +60,26 @@ export function PathsPanel(props: Props) {
     ++searchGen.current;
     ++pathGen.current;
     setTarget(null);
+    setTargetQuery('');
     setCandidates([]);
+    setSearching(false);
+    setLoading(false);
     setResult(null);
     setError(null);
     setSearchError(null);
   }, [root?.id, scope?.snapshotId]);
+
+  const relationKindsKey = props.relationKinds.join(',');
+  useEffect(() => {
+    ++pathGen.current;
+    if (target && scope && root && !props.hidden) {
+      void runPathQuery(target, props.relationKinds, depth);
+      return;
+    }
+    setLoading(false);
+    setResult(null);
+    setError(null);
+  }, [relationKindsKey]);
 
   useEffect(() => {
     if (props.hidden || !scope || !root) return;
@@ -114,11 +140,18 @@ export function PathsPanel(props: Props) {
     }
   }
 
-  const symbolById = new Map(
-    (result?.symbols ?? []).map((symbol) => [symbol.id, symbol]),
-  );
-  const relationById = new Map(
-    (result?.relations ?? []).map((relation) => [relation.id, relation]),
+  const { symbolById, relationById } = useMemo(
+    () => ({
+      symbolById: new Map(
+        (result?.symbols ?? []).map((symbol) => [symbol.id, symbol] as const),
+      ),
+      relationById: new Map(
+        (result?.relations ?? []).map(
+          (relation) => [relation.id, relation] as const,
+        ),
+      ),
+    }),
+    [result],
   );
 
   return (
@@ -130,14 +163,11 @@ export function PathsPanel(props: Props) {
       tabIndex={0}
     >
       {props.hidden ? null : !root || !scope ? (
-        <p className="empty-state">
-          Select a symbol in Explorer to search exact static paths within this
-          snapshot.
-        </p>
+        <p className="empty-state">{m.paths.selectPrompt}</p>
       ) : (
         <>
           <fieldset className="filters paths-filters">
-            <legend className="sr-only">Path relationship kinds</legend>
+            <legend className="sr-only">{m.paths.legend}</legend>
             <div className="filter-group">
               {(['calls', 'references'] as const).map((kind) => (
                 <label
@@ -153,7 +183,6 @@ export function PathsPanel(props: Props) {
                         : props.relationKinds.filter((value) => value !== kind);
                       if (!next.length) return;
                       props.onRelationKindsChange(next);
-                      if (target) void runPathQuery(target, next, depth);
                     }}
                     disabled={
                       props.relationKinds.length === 1 &&
@@ -166,7 +195,7 @@ export function PathsPanel(props: Props) {
               ))}
             </div>
             <div className="filter-direction">
-              <label htmlFor="path-depth-select">Max depth</label>
+              <label htmlFor="path-depth-select">{m.paths.maxDepth}</label>
               <select
                 id="path-depth-select"
                 value={depth}
@@ -179,7 +208,10 @@ export function PathsPanel(props: Props) {
               >
                 {[1, 2, 3, 4, 5].map((value) => (
                   <option key={value} value={value}>
-                    {value} {value === 1 ? 'hop' : 'hops'}
+                    {format(
+                      value === 1 ? m.paths.hopSingular : m.paths.hopPlural,
+                      { count: value },
+                    )}
                   </option>
                 ))}
               </select>
@@ -189,13 +221,13 @@ export function PathsPanel(props: Props) {
           <div className="paths-toolbar">
             <div className="paths-target-field">
               <label className="field-label" htmlFor="path-target-query">
-                Target symbol from {root.name}
+                {format(m.paths.targetFrom, { name: root.name })}
               </label>
               <input
                 id="path-target-query"
                 value={targetQuery}
                 onChange={(event) => setTargetQuery(event.currentTarget.value)}
-                placeholder="Filter symbols in active project…"
+                placeholder={m.paths.filterPlaceholder}
                 maxLength={256}
                 autoComplete="off"
               />
@@ -206,13 +238,13 @@ export function PathsPanel(props: Props) {
               disabled={!target || loading}
               onClick={() => void runPathQuery()}
             >
-              {loading ? 'Searching…' : 'Find paths'}
+              {loading ? m.paths.searching : m.paths.findPaths}
             </button>
           </div>
 
           {target ? (
             <p className="muted small paths-selection-note">
-              Target selected: <strong>{target.name}</strong>{' '}
+              {m.paths.targetSelected} <strong>{target.name}</strong>{' '}
               <code>
                 {target.filePath}:{target.range.start.line}
               </code>
@@ -221,7 +253,7 @@ export function PathsPanel(props: Props) {
 
           {searching ? (
             <p className="muted small" role="status">
-              Searching candidate targets…
+              {m.paths.searchingCandidates}
             </p>
           ) : null}
           {searchError ? (
@@ -247,8 +279,8 @@ export function PathsPanel(props: Props) {
                     >
                       <strong>{candidate.name}</strong>
                       <span>
-                        {candidate.kind} · {candidate.filePath}:
-                        {candidate.range.start.line}
+                        {formatSymbolKind(m, candidate.kind)} ·{' '}
+                        {candidate.filePath}:{candidate.range.start.line}
                       </span>
                     </button>
                   </li>
@@ -256,9 +288,7 @@ export function PathsPanel(props: Props) {
               })}
             </ul>
           ) : !searching && !searchError ? (
-            <p className="muted small">
-              No other symbols in this project match the target filter.
-            </p>
+            <p className="muted small">{m.paths.noCandidates}</p>
           ) : null}
 
           {error ? (
@@ -266,7 +296,7 @@ export function PathsPanel(props: Props) {
               <span>{error}</span>
               {target ? (
                 <button type="button" onClick={() => void runPathQuery()}>
-                  Retry path search
+                  {m.paths.retryPaths}
                 </button>
               ) : null}
             </div>
@@ -276,104 +306,140 @@ export function PathsPanel(props: Props) {
             <>
               <div className="coverage-summary">
                 <div className="coverage-status" role="status">
-                  <span>Evidence basis: static</span>
-                  <span>Coverage: {result.meta.coverage}</span>
+                  <span>{m.trace.evidenceBasisStatic}</span>
+                  <span>
+                    {format(m.trace.coverage, {
+                      coverage: formatCoverageStatus(m, result.meta.coverage),
+                    })}
+                  </span>
                   <span>
                     {result.meta.truncated
-                      ? `Truncated: ${result.meta.truncationReasons.join(', ')}`
-                      : 'Query not truncated'}
+                      ? format(m.trace.truncated, {
+                          reasons: result.meta.truncationReasons
+                            .map((reason: string) =>
+                              formatTruncationReason(m, reason),
+                            )
+                            .join(', '),
+                        })
+                      : m.trace.notTruncated}
                   </span>
-                  <span>{result.paths.length} exact path(s)</span>
+                  <span>
+                    {format(m.paths.exactPathsCount, {
+                      count: result.paths.length,
+                    })}
+                  </span>
                   {props.aiEnabled && props.onExplainPath && target ? (
                     <button
                       type="button"
-                      className="small-btn"
-                      onClick={() => props.onExplainPath?.(target, depth)}
+                      className="btn-subtle small-btn"
+                      onClick={() =>
+                        props.onExplainPath?.(target, depth, result)
+                      }
                     >
-                      Explain path
+                      {m.paths.explainPath}
                     </button>
                   ) : null}
                 </div>
               </div>
               {result.paths.length ? (
                 <ol className="relationship-list">
-                  {result.paths.map((path, pathIndex) => (
-                    <li
-                      key={`${path.symbolIds.join('>')}-${pathIndex}`}
-                      className="relation-row relation-calls path-result-row"
-                    >
-                      <div className="relation-body">
-                        <div className="relation-head">
-                          <strong className="relation-kind kind-calls">
-                            PATH #{pathIndex + 1}
-                          </strong>
-                          <span className="relation-resolution status-exact">
-                            {path.relationIds.length} hop(s)
+                  {result.paths.map((path, pathIndex) => {
+                    const hasCalls = path.relationIds.some(
+                      (id) => relationById.get(id)?.kind === 'calls',
+                    );
+                    const hasRefs = path.relationIds.some(
+                      (id) => relationById.get(id)?.kind === 'references',
+                    );
+                    const rowTone =
+                      hasRefs && !hasCalls
+                        ? 'relation-references'
+                        : 'relation-calls';
+                    const kindTone =
+                      hasRefs && !hasCalls ? 'kind-references' : 'kind-calls';
+                    const hopCount = path.relationIds.length;
+                    return (
+                      <li
+                        key={`${path.symbolIds.join('>')}-${pathIndex}`}
+                        className={`relation-row ${rowTone} path-result-row`}
+                      >
+                        <div className="relation-body">
+                          <div className="relation-head">
+                            <strong className={`relation-kind ${kindTone}`}>
+                              PATH #{pathIndex + 1}
+                            </strong>
+                            <span className="relation-resolution status-exact">
+                              {format(
+                                hopCount === 1
+                                  ? m.paths.hopSingular
+                                  : m.paths.hopPlural,
+                                { count: hopCount },
+                              )}
+                            </span>
+                          </div>
+                          <span className="relation-flow">
+                            {path.symbolIds
+                              .map((id) => symbolById.get(id)?.name ?? id)
+                              .join(' → ')}
                           </span>
-                        </div>
-                        <span className="relation-flow">
-                          {path.symbolIds
-                            .map((id) => symbolById.get(id)?.name ?? id)
-                            .join(' → ')}
-                        </span>
-                        <div className="path-hops">
-                          {path.relationIds.map((relId, hopIndex) => {
-                            const relation = relationById.get(relId);
-                            const nextSymbol = symbolById.get(
-                              path.symbolIds[hopIndex + 1]!,
-                            );
-                            if (!relation) return null;
-                            return (
-                              <div key={relId} className="path-hop-item">
-                                <span className="small muted">
-                                  Hop {hopIndex + 1} (
-                                  {relation.kind.toUpperCase()}
-                                  ):
-                                </span>
-                                <button
-                                  className="btn-ghost"
-                                  type="button"
-                                  onClick={(event) => {
-                                    if (
-                                      result.evidenceRefs.some(
-                                        (ref) =>
-                                          ref.id === relation.siteEvidenceId,
-                                      )
-                                    )
-                                      props.onSelectEvidence(
-                                        relation.siteEvidenceId,
-                                        event.currentTarget,
-                                        relation.id,
-                                        true,
-                                      );
-                                  }}
-                                >
-                                  Inspect evidence
-                                </button>
-                                {nextSymbol ? (
+                          <div className="path-hops">
+                            {path.relationIds.map((relId, hopIndex) => {
+                              const relation = relationById.get(relId);
+                              const nextSymbol = symbolById.get(
+                                path.symbolIds[hopIndex + 1]!,
+                              );
+                              if (!relation) return null;
+                              return (
+                                <div key={relId} className="path-hop-item">
+                                  <span className="small muted">
+                                    Hop {hopIndex + 1} (
+                                    {relation.kind.toUpperCase()}
+                                    ):
+                                  </span>
                                   <button
-                                    className="btn-subtle"
+                                    className="btn-ghost"
                                     type="button"
-                                    onClick={() =>
-                                      props.onFollowSymbol(nextSymbol)
-                                    }
+                                    onClick={(event) => {
+                                      if (
+                                        result.evidenceRefs.some(
+                                          (ref) =>
+                                            ref.id === relation.siteEvidenceId,
+                                        )
+                                      )
+                                        props.onSelectEvidence(
+                                          relation.siteEvidenceId,
+                                          event.currentTarget,
+                                          relation.id,
+                                          true,
+                                        );
+                                    }}
                                   >
-                                    Follow {nextSymbol.name}
+                                    {m.paths.inspectEvidence}
                                   </button>
-                                ) : null}
-                              </div>
-                            );
-                          })}
+                                  {nextSymbol ? (
+                                    <button
+                                      className="btn-subtle"
+                                      type="button"
+                                      onClick={() =>
+                                        props.onFollowSymbol(nextSymbol)
+                                      }
+                                    >
+                                      {format(m.trace.followSymbol, {
+                                        name: nextSymbol.name,
+                                      })}
+                                    </button>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : (
                 <p className="empty-state">
-                  No exact static path was returned within depth {depth}. This
-                  does not establish that indirect or unanalyzed paths are
-                  absent.
+                  {format(m.paths.noPathFound, { depth })}
                 </p>
               )}
             </>

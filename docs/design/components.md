@@ -1,8 +1,9 @@
 # CodeThread component composition contract
 
-This file is a **forward contract**, not evidence that React components exist.
-First implement the narrowest source-backed investigation slice, then promote
-stable components.
+This contract governs the Investigation Workspace React application in
+`packages/investigation-workspace` (`CT-WORKSPACE-001B`, `ADR-0011`, `ADR-0013`,
+`ADR-0014`). Keep components grounded in validated contracts and Warm Graphite
+tokens.
 
 ## Layering
 
@@ -56,19 +57,18 @@ other feature private state. Never display untrusted source through innerHTML.
     source hash mismatch, empty/partial graph, long paths and keyboard/focus
     behavior.
 
-## Initial component inventory (planned, not all to implement now)
+## Implemented component inventory (`packages/investigation-workspace`)
 
-- Primitives: Button, IconButton, Pane, Tabs, Badge, Tooltip, Skeleton, Notice,
-  Dialog.
-- Domain: ScanStatus, ResolutionStatus, CoverageSummary, TruncationNotice,
-  SourceLocation, EvidenceAnchor, RelationRow, SymbolRow.
-- Feature: RepositoryExplorer, ScanDetail, TraceCanvas, RelationshipList,
-  EvidenceInspector.
-- Screen: Repository, Scan, Investigation.
+- Shared chrome & primitives: `AppHeader`, `AppStatusBar`, `ThemeSwitcher`,
+  `ScanStateBadge`, `HealthSummary`, `CodeExcerpt`.
+- Investigation feature: `InvestigationWorkspace`, `ExplorerRegion`,
+  `ContextSection`, `MainRegion`, `SourcePanel` (verified excerpt + `Full file`
+  toggle), `TracePanel`, `TraceGraph`, `PathsPanel`, `TestsPanel` (static
+  Jest/Vitest test trace), `NotesPanel` (opt-in AI notes), `EvidenceInspector`.
+- Repository & scan screens: `RepositoriesScreen`, `RepositoryScansPanel` (local
+  repository intake + scan queuing), `ScanDetailScreen` (status polling +
+  cancellation), `ScanArtifactsPanel` (project contexts + filterable input
+  files).
 
-**First vertical slice:** Investigation, real pinned snapshot → select symbol →
-view returned relation → inspect verified source evidence. `CT-WORKSPACE-001B`
-implements this bounded local Next.js + loopback BFF slice (see
-[investigation-workspace.md](./investigation-workspace.md)); general product
-frontend expansion remains separately gated. Review visual hierarchy and
-semantic states before reuse.
+See [investigation-workspace.md](./investigation-workspace.md) for loopback BFF
+bounds, async identity rules, and visual verification requirements.

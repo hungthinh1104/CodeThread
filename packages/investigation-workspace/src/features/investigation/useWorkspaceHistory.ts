@@ -10,7 +10,13 @@ export type NavigationEntry = {
   direction: 'outgoing' | 'incoming' | 'both';
   selectedRelationId: string | null;
   selectedEvidenceId: string | null;
-  view: 'source' | 'trace' | 'paths' | 'notes';
+  evidenceScopedToSnapshot?: boolean;
+  view: 'source' | 'trace' | 'paths' | 'tests' | 'notes';
+};
+
+export type TrailStep = {
+  index: number;
+  symbol: CodeSymbol;
 };
 
 type StoredEntry = {
@@ -20,7 +26,54 @@ type StoredEntry = {
   offset: number;
 };
 
+function buildTrail(
+  entries: readonly StoredEntry[],
+  cursor: number,
+): TrailStep[] {
+  if (cursor < 0) return [];
+  const trail: TrailStep[] = [];
+  for (let i = 0; i <= cursor && i < entries.length; i++) {
+    const sym = entries[i]?.entry.root;
+    if (!sym) continue;
+    const prev = trail.at(-1);
+    if (prev && prev.symbol.id === sym.id) {
+      prev.index = i;
+    } else {
+      trail.push({ index: i, symbol: sym });
+    }
+  }
+  return trail.slice(-8);
+}
+
 const HISTORY_LIMIT = 40;
+
+function entryUrl(entry: NavigationEntry | null): string | undefined {
+  if (!entry?.root) return undefined;
+  if (typeof window !== 'undefined' && window.location.pathname !== '/')
+    return undefined;
+  const params = new URLSearchParams({
+    scanId: entry.scanId,
+    projectId: entry.projectId,
+    symbolId: entry.root.id,
+  });
+  if (entry.view !== 'source') params.set('view', entry.view);
+  return `/?${params.toString()}`;
+}
+
+function mergeHistoryState(key: string | null): Record<string, unknown> {
+  const prev =
+    typeof window !== 'undefined' &&
+    typeof window.history.state === 'object' &&
+    window.history.state !== null
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+  if (key === null) {
+    const rest = { ...prev };
+    delete rest.ctWorkspaceKey;
+    return rest;
+  }
+  return { ...prev, ctWorkspaceKey: key };
+}
 
 function keyFromState(state: unknown): string | null {
   return typeof state === 'object' &&
@@ -53,12 +106,28 @@ export function useWorkspaceHistory(
   const cursor = useRef(-1);
   const restoreSeq = useRef(0);
   const restoring = useRef(false);
-  const [controls, setControls] = useState({
+  const mountedRef = useRef(true);
+  const pendingMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [controls, setControls] = useState<{
+    canBack: boolean;
+    canForward: boolean;
+    step: number;
+    total: number;
+    trail: TrailStep[];
+  }>({
     canBack: false,
     canForward: false,
     step: 0,
     total: 0,
+    trail: [],
   });
+
+  function clearPendingMoveTimer() {
+    if (pendingMoveTimer.current !== null) {
+      clearTimeout(pendingMoveTimer.current);
+      pendingMoveTimer.current = null;
+    }
+  }
 
   function updateControls() {
     setControls({
@@ -69,6 +138,7 @@ export function useWorkspaceHistory(
         cursor.current < entries.current.length - 1,
       step: cursor.current >= 0 ? cursor.current + 1 : 0,
       total: entries.current.length,
+      trail: buildTrail(entries.current, cursor.current),
     });
   }
 
@@ -77,17 +147,22 @@ export function useWorkspaceHistory(
   }
 
   function reset(entry: NavigationEntry | null) {
+    clearPendingMoveTimer();
     ++restoreSeq.current;
     restoring.current = false;
     const key = entry ? crypto.randomUUID() : null;
     entries.current =
       entry && key ? [{ key, entry, segment: Symbol(), offset: 0 }] : [];
     cursor.current = entries.current.length - 1;
-    window.history.replaceState(key ? { ctWorkspaceKey: key } : null, '');
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(entry);
+      window.history.replaceState(mergeHistoryState(key), '', url);
+    }
     updateControls();
   }
 
   function push(entry: NavigationEntry) {
+    clearPendingMoveTimer();
     ++restoreSeq.current;
     restoring.current = false;
     const current = entries.current[cursor.current];
@@ -102,13 +177,28 @@ export function useWorkspaceHistory(
       segment: linked ? current.segment : Symbol(),
       offset: linked ? current.offset + 1 : 0,
     };
-    window.history.pushState({ ctWorkspaceKey: item.key }, '');
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(entry);
+      window.history.pushState(mergeHistoryState(item.key), '', url);
+    }
     entries.current = [
       ...entries.current.slice(0, cursor.current + 1),
       item,
     ].slice(-HISTORY_LIMIT);
     cursor.current = entries.current.length - 1;
     updateControls();
+  }
+
+  function syncView(view: NavigationEntry['view']) {
+    const current = entries.current[cursor.current];
+    if (!current || current.entry.view === view) return;
+    current.entry = { ...current.entry, view };
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(current.entry);
+      if (url) {
+        window.history.replaceState(mergeHistoryState(current.key), '', url);
+      }
+    }
   }
 
   function restoreEntry(item: StoredEntry) {
@@ -128,9 +218,11 @@ export function useWorkspaceHistory(
     });
   }
 
-  function move(step: -1 | 1) {
+  function jumpTo(targetIndex: number) {
     if (restoring.current) return;
-    const target = entries.current[cursor.current + step];
+    if (targetIndex < 0 || targetIndex >= entries.current.length) return;
+    if (targetIndex === cursor.current) return;
+    const target = entries.current[targetIndex];
     if (!target) return;
     const browser = browserEntry(window.history.state);
     if (
@@ -138,23 +230,47 @@ export function useWorkspaceHistory(
       browser.segment === target.segment &&
       browser.offset !== target.offset
     ) {
+      const seq = ++restoreSeq.current;
+      restoring.current = true;
+      updateControls();
+      clearPendingMoveTimer();
+      pendingMoveTimer.current = setTimeout(() => {
+        pendingMoveTimer.current = null;
+        if (seq === restoreSeq.current && restoring.current) {
+          restoring.current = false;
+          updateControls();
+        }
+      }, 1500);
       window.history.go(target.offset - browser.offset);
     } else {
-      // A failed restore can leave the browser at the target. An evicted slot
-      // can also be current after native Back. The workspace still has its own cursor.
       restoreEntry(target);
     }
   }
 
+  function move(step: -1 | 1) {
+    jumpTo(cursor.current + step);
+  }
+
   const onPopState = useEffectEvent((event: PopStateEvent) => {
+    clearPendingMoveTimer();
     const item = browserEntry(event.state);
-    if (item) restoreEntry(item);
+    if (item) {
+      restoreEntry(item);
+    } else if (restoring.current) {
+      restoring.current = false;
+      updateControls();
+    }
   });
 
   useEffect(() => {
+    mountedRef.current = true;
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      mountedRef.current = false;
+      clearPendingMoveTimer();
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
 
-  return { ...controls, reset, push, move };
+  return { ...controls, reset, push, move, jumpTo, syncView };
 }

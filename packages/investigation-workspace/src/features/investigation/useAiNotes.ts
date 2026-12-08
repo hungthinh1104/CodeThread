@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiFailure, readAiStatus, readViewer } from './api.ts';
-import { errorMessage, unwrapScoped, type ApiResponse } from './scoped-api.ts';
+import {
+  errorMessage,
+  readSymbolPaths,
+  unwrapScoped,
+  type ApiResponse,
+} from './scoped-api.ts';
 import type {
   AiStatusResponse,
   AiSynthesisResponse,
   AiTaskKind,
   CodeSymbol,
+  PathsProjection,
   Scope,
 } from './types.ts';
 
@@ -30,11 +36,18 @@ export function useAiNotes(input: Input) {
   const [task, setTask] = useState<AiTaskKind>('explain_trace');
   const [pathTarget, setPathTarget] = useState<CodeSymbol | null>(null);
   const [pathDepth, setPathDepth] = useState(3);
+  const [pathContext, setPathContext] = useState<PathsProjection | null>(null);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<AiSynthesisResponse | null>(null);
   const [error, setError] = useState<AiNotesError | null>(null);
 
   const requestGen = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const abortInFlight = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -43,22 +56,42 @@ export function useAiNotes(input: Input) {
     });
     return () => {
       active = false;
+      abortInFlight();
     };
-  }, []);
+  }, [abortInFlight]);
 
   useEffect(() => {
     ++requestGen.current;
+    abortInFlight();
     setLoading(false);
     setNotes(null);
     setError(null);
     setPathTarget(null);
-  }, [scope?.scanId, scope?.projectId, scope?.snapshotId, root?.id]);
+    setPathContext(null);
+  }, [
+    scope?.scanId,
+    scope?.projectId,
+    scope?.snapshotId,
+    root?.id,
+    abortInFlight,
+  ]);
+
+  const relationKindsKey = relationKinds.join(',');
+  useEffect(() => {
+    ++requestGen.current;
+    abortInFlight();
+    setLoading(false);
+    setNotes(null);
+    setError(null);
+    setPathContext(null);
+  }, [relationKindsKey, direction, abortInFlight]);
 
   const draftNotes = useCallback(
     async (overrides?: {
       task?: AiTaskKind;
       target?: CodeSymbol | null;
       depth?: number;
+      hasProjection?: boolean;
     }) => {
       if (!aiStatus.enabled || !scope || !root) return;
       const activeTask = overrides?.task ?? task;
@@ -76,9 +109,36 @@ export function useAiNotes(input: Input) {
       }
 
       const gen = ++requestGen.current;
+      abortInFlight();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       setError(null);
       setNotes(null);
+
+      // Hydrate multi-hop path metadata in parallel when drafting explain_path directly from Notes.
+      if (
+        activeTask === 'explain_path' &&
+        activeTarget &&
+        !overrides?.hasProjection &&
+        !pathContext
+      ) {
+        void readSymbolPaths(
+          root.id,
+          activeTarget.id,
+          scope,
+          relationKinds,
+          activeDepth,
+        )
+          .then((projection) => {
+            if (gen === requestGen.current && !controller.signal.aborted) {
+              setPathContext(projection);
+            }
+          })
+          .catch(() => {
+            // Non-fatal: AI synthesis still succeeds and falls back to generic labels.
+          });
+      }
 
       const requestBody =
         activeTask === 'explain_path'
@@ -115,6 +175,7 @@ export function useAiNotes(input: Input) {
           scope.scanId,
           'ai',
           { projectId: scope.projectId, request: requestBody },
+          controller.signal,
         );
         if (gen !== requestGen.current) return;
         const result = unwrapScoped(response, scope);
@@ -133,16 +194,21 @@ export function useAiNotes(input: Input) {
         }
         setNotes(result);
       } catch (err) {
-        if (gen !== requestGen.current) return;
+        if (gen !== requestGen.current || controller.signal.aborted) return;
         if (err instanceof ApiFailure) {
+          const isModelConfig404 =
+            err.code === 'AI_PROVIDER_ERROR' &&
+            err.message.includes('HTTP 404');
           setError({
             code: err.code,
             message: err.message,
             retryable:
-              err.status === 429 ||
-              err.status === 502 ||
-              err.status === 503 ||
-              err.status === 504,
+              err.code !== 'AI_DISABLED' &&
+              !isModelConfig404 &&
+              (err.status === 429 ||
+                err.status === 502 ||
+                err.status === 503 ||
+                err.status === 504),
           });
         } else {
           setError({
@@ -152,6 +218,7 @@ export function useAiNotes(input: Input) {
           });
         }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         if (gen === requestGen.current) setLoading(false);
       }
     },
@@ -162,25 +229,74 @@ export function useAiNotes(input: Input) {
       task,
       pathTarget,
       pathDepth,
+      pathContext,
       relationKinds,
       direction,
+      abortInFlight,
     ],
   );
 
-  const chooseTask = useCallback((nextTask: AiTaskKind) => {
+  const chooseTask = useCallback(
+    (nextTask: AiTaskKind) => {
+      ++requestGen.current;
+      abortInFlight();
+      setTask(nextTask);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
+      if (nextTask !== 'explain_path') setPathContext(null);
+    },
+    [abortInFlight],
+  );
+
+  const choosePathTarget = useCallback(
+    (nextTarget: CodeSymbol | null) => {
+      ++requestGen.current;
+      abortInFlight();
+      setPathTarget(nextTarget);
+      setPathContext(null);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
+    },
+    [abortInFlight],
+  );
+
+  const choosePathDepth = useCallback(
+    (nextDepth: number) => {
+      ++requestGen.current;
+      abortInFlight();
+      setPathDepth(nextDepth);
+      setPathContext(null);
+      setLoading(false);
+      setNotes(null);
+      setError(null);
+    },
+    [abortInFlight],
+  );
+
+  const cancelDraft = useCallback(() => {
     ++requestGen.current;
-    setTask(nextTask);
+    abortInFlight();
     setLoading(false);
-    setNotes(null);
-    setError(null);
-  }, []);
+  }, [abortInFlight]);
 
   const preparePathExplanation = useCallback(
-    (target: CodeSymbol, depth: number) => {
+    (
+      target: CodeSymbol,
+      depth: number,
+      projection: PathsProjection | null = null,
+    ) => {
       setTask('explain_path');
       setPathTarget(target);
       setPathDepth(depth);
-      void draftNotes({ task: 'explain_path', target, depth });
+      setPathContext(projection);
+      void draftNotes({
+        task: 'explain_path',
+        target,
+        depth,
+        hasProjection: projection !== null,
+      });
     },
     [draftNotes],
   );
@@ -190,13 +306,15 @@ export function useAiNotes(input: Input) {
     task,
     onTaskChange: chooseTask,
     pathTarget,
-    onPathTargetChange: setPathTarget,
+    onPathTargetChange: choosePathTarget,
     pathDepth,
-    onPathDepthChange: setPathDepth,
+    onPathDepthChange: choosePathDepth,
+    pathContext,
     loading,
     notes,
     error,
     onDraft: () => void draftNotes(),
+    onCancel: cancelDraft,
     onExplainPath: preparePathExplanation,
   };
 }

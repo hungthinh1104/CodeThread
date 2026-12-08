@@ -105,7 +105,13 @@ function backendServer(
 ) {
   const repositoryId = snapshot.facts.identity.repositoryId;
   const projectId = 'workspace-test-project';
-  const investigation = createInvestigation(snapshot.facts, snapshot.source);
+  const investigation = createInvestigation(
+    snapshot.facts,
+    snapshot.source,
+    snapshot.resourceProfile
+      ? { resourceProfile: snapshot.resourceProfile }
+      : {},
+  );
   const gate = deferred();
   const now = new Date().toISOString();
   const commitId = 'a'.repeat(40);
@@ -218,6 +224,18 @@ function backendServer(
       }
       if (
         request.method === 'GET' &&
+        url.pathname === `/v1/repositories/${repositoryId}`
+      ) {
+        sendJson(response, {
+          id: repositoryId,
+          locator: '/fixtures/workspace-fixture',
+          desired_generation: '1',
+          active_job_id: activeScanId,
+        });
+        return;
+      }
+      if (
+        request.method === 'GET' &&
         (url.pathname === `/v1/scans/${activeScanId}/files` ||
           url.pathname === `/v1/scans/${secondaryScanId}/files`)
       ) {
@@ -232,10 +250,72 @@ function backendServer(
         sendJson(response, {
           items: slice,
           total: allFiles.length,
-          offset,
           nextOffset:
             offset + slice.length < allFiles.length ? offset + 50 : null,
         });
+        return;
+      }
+      if (
+        request.method === 'GET' &&
+        url.pathname ===
+          `/v1/scans/${activeScanId}/projects/${projectId}/files/content`
+      ) {
+        const requestedPath = url.searchParams.get('path') ?? '';
+        const fileRecord = snapshot.facts.files.find(
+          (item) => item.path === requestedPath,
+        );
+        const rawBytes = fileRecord
+          ? snapshot.source.readFile(fileRecord.path)
+          : null;
+        if (!fileRecord || !rawBytes) {
+          sendJson(
+            response,
+            { error: { code: 'NOT_FOUND', message: 'File not found.' } },
+            404,
+          );
+          return;
+        }
+        const text = Buffer.from(rawBytes).toString('utf8');
+        sendJson(response, {
+          snapshotId: snapshot.facts.snapshotId,
+          filePath: fileRecord.path,
+          contentHash: fileRecord.contentHash,
+          byteLength: rawBytes.byteLength,
+          lineCount: text.length === 0 ? 0 : text.split(/\r\n|\n|\r/).length,
+          text,
+        });
+        return;
+      }
+      if (
+        request.method === 'POST' &&
+        url.pathname === `/v1/scans/${activeScanId}/projects/${projectId}/tests`
+      ) {
+        const body = (await readJsonBody(request)) as Parameters<
+          typeof investigation.listTests
+        >[0];
+        sendJson(response, investigation.listTests(body));
+        return;
+      }
+      if (
+        request.method === 'POST' &&
+        url.pathname ===
+          `/v1/scans/${activeScanId}/projects/${projectId}/test-trace`
+      ) {
+        const body = (await readJsonBody(request)) as Parameters<
+          typeof investigation.getTestTrace
+        >[0];
+        sendJson(response, investigation.getTestTrace(body));
+        return;
+      }
+      if (
+        request.method === 'POST' &&
+        url.pathname ===
+          `/v1/scans/${activeScanId}/projects/${projectId}/symbol-tests`
+      ) {
+        const body = (await readJsonBody(request)) as Parameters<
+          typeof investigation.findTestsForSymbol
+        >[0];
+        sendJson(response, investigation.findTestsForSymbol(body));
         return;
       }
       if (

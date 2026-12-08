@@ -472,43 +472,48 @@ describe('Investigation Workspace UX workflows and accessibility regressions', (
       );
       expect(rememberedBefore).toBe('33333333-3333-4333-8333-333333333333');
 
-      // 1b. Confirm gated mutation endpoints are rejected at HTTP level on the running Next app.
+      // 1b. Confirm ADR-0014 mutation endpoints enforce strict input validation at HTTP level.
       const mutationStatuses = await page.evaluate(async () => {
-        const postRepo = await fetch('/api/repositories', {
+        const badPostRepo = await fetch('/api/repositories', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ locator: '/tmp/blocked' }),
+          body: JSON.stringify({ locator: '' }),
         });
-        const postCancel = await fetch(
+        const badPostCancel = await fetch(
           '/api/scans/33333333-3333-4333-8333-333333333333/cancel',
-          { method: 'POST' },
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ unexpected: true }),
+          },
         );
-        return { postRepo: postRepo.status, postCancel: postCancel.status };
+        return {
+          badPostRepo: badPostRepo.status,
+          badPostCancel: badPostCancel.status,
+        };
       });
-      expect(mutationStatuses.postRepo).toBe(405);
-      expect(mutationStatuses.postCancel).toBe(404);
+      expect(mutationStatuses.badPostRepo).toBe(400);
+      expect(mutationStatuses.badPostCancel).toBe(400);
 
-      // 2. Verify /repositories is strictly read-only (zero <form> elements or admin mutation buttons).
+      // 2. Verify /repositories surfaces ADR-0014 local intake and scan forms once loaded.
       await page.click('#nav-repositories');
       await page.waitForURL('**/repositories');
       await page.locator('#repo-detail-heading').waitFor();
-      expect(await page.locator('form').count()).toBe(0);
-      expect(
-        await page
-          .getByRole('button', { name: /Register repository|Run scan/i })
-          .count(),
-      ).toBe(0);
+      await page
+        .getByRole('button', { name: /Register repository/i })
+        .waitFor();
+      await page.getByRole('button', { name: /Run scan/i }).waitFor();
 
-      // 3. Navigate to Scan B (/scans/<secondaryScanId>): starts queued, hits TWO consecutive
-      //    transient 503s, continues polling automatically with backoff, reaches running -> succeeded,
-      //    has NO Cancel scan mutation button, and NEVER overwrites remembered Workspace A!
+      // 3. Navigate to Scan B (/scans/<secondaryScanId>): starts queued, shows Cancel scan while active,
+      //    hits TWO consecutive transient 503s, continues polling automatically with backoff,
+      //    reaches running -> succeeded, hides Cancel scan at terminal state, and NEVER overwrites Workspace A!
       await page.goto(`${app.origin}/scans/${secondaryScanId}`, {
         waitUntil: 'domcontentloaded',
       });
       await page.locator('.scan-status-banner').getByText('queued').waitFor();
       expect(
         await page.getByRole('button', { name: /Cancel scan/i }).count(),
-      ).toBe(0);
+      ).toBe(1);
       phase = 'fail_twice';
       await page.getByText(/Temporary backend hiccup #1/).waitFor();
       await page
@@ -518,7 +523,16 @@ describe('Investigation Workspace UX workflows and accessibility regressions', (
         .locator('.scan-status-banner')
         .getByText('succeeded')
         .waitFor({ timeout: 15_000 });
+      expect(
+        await page.getByRole('button', { name: /Cancel scan/i }).count(),
+      ).toBe(0);
       await page.getByRole('link', { name: 'Open context' }).waitFor();
+
+      // 3a. Verify Files tab loads strictly validated file rows and path filter works.
+      await page.getByRole('tab', { name: /Files \(/i }).click();
+      await page.locator('#scan-file-filter').waitFor();
+      await page.fill('#scan-file-filter', 'index.ts');
+      await page.getByText(/on page/i).waitFor();
 
       const rememberedAfterViewingB = await page.evaluate(() =>
         sessionStorage.getItem('codethread-workspace-scan'),

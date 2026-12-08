@@ -71,7 +71,7 @@ export function withinAnalysisCollectionLimits(
 ): boolean {
   if (!input || typeof input !== 'object') return false;
   const facts = input as Record<string, unknown>;
-  return (
+  const requiredOk = (
     [
       ['files', limits.maxFiles],
       ['symbols', limits.maxDeclarations],
@@ -83,5 +83,19 @@ export function withinAnalysisCollectionLimits(
   ).every(([name, maximum]) => {
     const values = facts[name];
     return Array.isArray(values) && values.length <= maximum;
+  });
+  if (!requiredOk) return false;
+  return (
+    [
+      ['tests', limits.maxDeclarations],
+      ['testSteps', limits.maxRelations],
+      ['testLinks', limits.maxRelations],
+    ] as const
+  ).every(([name, maximum]) => {
+    const values = facts[name];
+    return (
+      values === undefined ||
+      (Array.isArray(values) && values.length <= maximum)
+    );
   });
 }

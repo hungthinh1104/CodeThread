@@ -225,6 +225,99 @@ describe('whole pinned Git repository intake', () => {
     );
   }, 30000);
 
+  it('prunes metadata in subtrees without TypeScript sources while keeping active and root metadata', async () => {
+    const deadPlaygrounds = Array.from({ length: 300 }, (_, index) => ({
+      path: `playground/fixture-${index}/package.json`,
+      source: JSON.stringify({ name: `fixture-${index}` }),
+    }));
+    const repository = await createGitRepository(
+      [
+        ...deadPlaygrounds,
+        { path: 'package.json', source: JSON.stringify({ name: 'root' }) },
+        {
+          path: 'packages/core/package.json',
+          source: JSON.stringify({ name: '@demo/core' }),
+        },
+        {
+          path: 'packages/core/src/index.ts',
+          source: 'export const ok = true;\n',
+        },
+      ],
+      temporaryDirectories,
+    );
+    const acquired = await acquireGitRepository({
+      repositoryPath: repository.directory,
+      repositoryId,
+      revision: repository.revision,
+    });
+    expect(acquired.files.map((file) => file.path)).toEqual([
+      'packages/core/src/index.ts',
+    ]);
+    expect(acquired.metadata.map((file) => file.path)).toEqual([
+      'package.json',
+      'packages/core/package.json',
+    ]);
+    expect(acquired.inventory.complete).toBe(true);
+  }, 30000);
+
+  it('supports explicit pathPrefixes for bounded subsystem intake and discloses partial provenance', async () => {
+    const repository = await createGitRepository(
+      [
+        { path: 'package.json', source: JSON.stringify({ name: 'monorepo' }) },
+        {
+          path: 'tsconfig.json',
+          source: JSON.stringify({ compilerOptions: { strict: true } }),
+        },
+        {
+          path: 'packages/core/package.json',
+          source: JSON.stringify({ name: '@mono/core' }),
+        },
+        {
+          path: 'packages/core/src/entry.ts',
+          source: 'export function run() { return 1; }\n',
+        },
+        {
+          path: 'packages/other/src/ignored.ts',
+          source: 'export function skip() { return 2; }\n',
+        },
+      ],
+      temporaryDirectories,
+    );
+    const acquired = await acquireGitRepository({
+      repositoryPath: repository.directory,
+      repositoryId,
+      revision: repository.revision,
+      pathPrefixes: ['packages/core/'],
+    });
+    expect(acquired.files.map((file) => file.path)).toEqual([
+      'packages/core/src/entry.ts',
+    ]);
+    expect(acquired.metadata.map((file) => file.path)).toEqual([
+      'package.json',
+      'packages/core/package.json',
+      'tsconfig.json',
+    ]);
+    expect(acquired.inventory.complete).toBe(false);
+    expect(acquired.inventory.scopedPrefixes).toEqual(['packages/core']);
+
+    await expect(
+      acquireGitRepository({
+        repositoryPath: repository.directory,
+        repositoryId,
+        revision: repository.revision,
+        pathPrefixes: ['../escape'],
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_SELECTION' });
+    await expect(
+      acquireGitRepository({
+        repositoryPath: repository.directory,
+        repositoryId,
+        revision: repository.revision,
+        pathPrefixes: [],
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_SELECTION' });
+  }, 30000);
+
   it('cancels before reading a repository', async () => {
     const controller = new AbortController();
     controller.abort();

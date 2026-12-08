@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
 import type { EvidenceProjection } from './types.ts';
 
@@ -15,12 +16,6 @@ const useIsomorphicLayoutEffect =
 type EvidenceItem = EvidenceProjection['items'][number];
 
 type EvidenceRole = 'declaration' | 'occurrence' | 'observation';
-
-const EVIDENCE_ROLE_LABEL: Record<EvidenceRole, string> = {
-  declaration: 'Declaration evidence',
-  occurrence: 'Occurrence evidence',
-  observation: 'Observation evidence',
-};
 
 type Props = {
   item: EvidenceItem | null;
@@ -42,9 +37,15 @@ type Props = {
 };
 
 export function EvidenceInspector(props: Props) {
+  const { m, format } = useI18n();
   const [copyStatus, setCopyStatus] = useState<
     'idle' | 'copied' | 'unavailable'
   >('idle');
+  const evidenceRoleLabel: Record<EvidenceRole, string> = {
+    declaration: m.evidence.roleDeclaration,
+    occurrence: m.evidence.roleOccurrence,
+    observation: m.evidence.roleObservation,
+  };
 
   useEffect(() => {
     setCopyStatus('idle');
@@ -124,7 +125,7 @@ export function EvidenceInspector(props: Props) {
         ) : null}
         <div className="inspector-header pane-header">
           <div className="pane-header-text">
-            <h2 id="evidence-heading">Evidence</h2>
+            <h2 id="evidence-heading">{m.evidence.heading}</h2>
           </div>
           {!props.compact ? (
             <button
@@ -133,21 +134,21 @@ export function EvidenceInspector(props: Props) {
               aria-expanded={!props.collapsed}
               aria-label={
                 props.collapsed
-                  ? 'Expand evidence dock'
-                  : 'Collapse evidence dock'
+                  ? m.evidence.expandTitle
+                  : m.evidence.collapseTitle
               }
               title={
                 props.collapsed
-                  ? 'Expand evidence dock'
-                  : 'Collapse evidence dock'
+                  ? m.evidence.expandTitle
+                  : m.evidence.collapseTitle
               }
               onClick={props.onToggleCollapse}
             >
               {props.collapsed
                 ? props.dockPosition === 'right'
-                  ? 'Evidence'
-                  : 'Expand'
-                : 'Collapse'}
+                  ? m.evidence.heading
+                  : m.common.expand
+                : m.common.collapse}
             </button>
           ) : null}
           <button
@@ -158,26 +159,21 @@ export function EvidenceInspector(props: Props) {
             hidden={!props.compact}
             onClick={props.onClose}
           >
-            Close evidence
+            {m.evidence.closeEvidence}
           </button>
         </div>
         <div className="pane-body" hidden={!props.compact && props.collapsed}>
-          {props.loading ? (
-            <p role="status">Loading verified evidence…</p>
-          ) : null}
+          {props.loading ? <p role="status">{m.evidence.loading}</p> : null}
           {props.error ? (
             <div className="notice error" role="alert">
               <span>{props.error}</span>
               <button type="button" onClick={props.onRetry}>
-                Retry evidence
+                {m.evidence.retryEvidence}
               </button>
             </div>
           ) : null}
           {!props.item && !props.loading && !props.error ? (
-            <p className="inspector-empty">
-              Select a declaration or relationship occurrence to inspect its
-              verified snapshot excerpt.
-            </p>
+            <p className="inspector-empty">{m.evidence.empty}</p>
           ) : null}
           {props.item?.status === 'available' ? (
             <div className="evidence-card">
@@ -185,7 +181,7 @@ export function EvidenceInspector(props: Props) {
                 <div className="evidence-role-row">
                   {props.evidenceRole ? (
                     <p className={`evidence-role role-${props.evidenceRole}`}>
-                      {EVIDENCE_ROLE_LABEL[props.evidenceRole]}
+                      {evidenceRoleLabel[props.evidenceRole]}
                     </p>
                   ) : (
                     <span />
@@ -195,10 +191,10 @@ export function EvidenceInspector(props: Props) {
                     type="button"
                     aria-label={
                       copyStatus === 'copied'
-                        ? 'Source reference copied'
+                        ? m.evidence.copied
                         : copyStatus === 'unavailable'
-                          ? 'Clipboard unavailable for source reference'
-                          : 'Copy source reference'
+                          ? m.evidence.copyUnavailable
+                          : m.evidence.copyRef
                     }
                     onClick={() => {
                       const refText =
@@ -216,43 +212,48 @@ export function EvidenceInspector(props: Props) {
                     }}
                   >
                     {copyStatus === 'copied'
-                      ? 'Copied'
+                      ? m.evidence.copied
                       : copyStatus === 'unavailable'
-                        ? 'Copy unavailable'
-                        : 'Copy ref'}
+                        ? m.evidence.copyUnavailable
+                        : m.evidence.copyRef}
                   </button>
                   <span className="sr-only" role="status" aria-live="polite">
                     {copyStatus === 'copied'
-                      ? `Copied ${props.item.filePath}:${props.item.evidence.range.start.line}`
+                      ? `${m.evidence.copied} ${props.item.filePath}:${props.item.evidence.range.start.line}`
                       : copyStatus === 'unavailable'
-                        ? 'Clipboard is unavailable; copy the source location from the metadata table.'
+                        ? m.evidence.copyUnavailable
                         : ''}
                   </span>
                 </div>
+                <p className="evidence-hint">
+                  {props.evidenceRole === 'declaration'
+                    ? m.evidence.hintDeclaration
+                    : m.evidence.hintOccurrence}
+                </p>
                 <dl className="evidence-meta">
                   <div>
-                    <dt>Source</dt>
+                    <dt>{m.evidence.labelSource}</dt>
                     <dd>
-                      <code>{props.item.filePath}</code>
+                      <code>
+                        {props.item.filePath}:
+                        {props.item.evidence.range.start.line}:
+                        {props.item.evidence.range.start.column}
+                      </code>
                     </dd>
                   </div>
                   <div>
-                    <dt>Location</dt>
+                    <dt>{m.evidence.labelSha256}</dt>
                     <dd>
-                      Line {props.item.evidence.range.start.line}, column{' '}
-                      {props.item.evidence.range.start.column}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>SHA-256</dt>
-                    <dd>
-                      <code className="hash">
+                      <code
+                        className="hash"
+                        title={props.item.evidence.contentHash}
+                      >
                         {props.item.evidence.contentHash}
                       </code>
                     </dd>
                   </div>
                   <div>
-                    <dt>Extractor</dt>
+                    <dt>{m.evidence.labelExtractor}</dt>
                     <dd>
                       {props.item.evidence.extractor.name}{' '}
                       {props.item.evidence.extractor.version}
@@ -266,17 +267,13 @@ export function EvidenceInspector(props: Props) {
                   startLine={props.item.evidence.range.start.line}
                   focusable
                 />
-                <p className="caption">
-                  Pinned snapshot excerpt · static evidence only, not the full
-                  file.
-                </p>
+                <p className="caption">{m.evidence.caption}</p>
               </div>
             </div>
           ) : null}
           {props.item?.status === 'unavailable' ? (
             <p className="notice warning" role="status">
-              Evidence unavailable: {props.item.code}. No working-tree source
-              was substituted.
+              {format(m.evidence.unavailable, { code: props.item.code })}
             </p>
           ) : null}
         </div>

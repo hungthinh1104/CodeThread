@@ -84,6 +84,10 @@ pnpm build
 pnpm backend:start
 ```
 
+To launch both the backend and Investigation Workspace together, copy
+`.env.example` to `.env` (gitignored) and run `pnpm stack:start` (which loads
+`.env` automatically via Node `--env-file-if-exists=.env`).
+
 The SHA-256 build fingerprint covers raw bytes of the installed symbol-indexer
 and code-model JavaScript, the installed Zod runtime, TypeScript 6.0.3's
 compiler and standard-library files, and the Node version. Names are sorted and
@@ -112,12 +116,12 @@ reports API, database and worker readiness separately. One serial worker runs
 per backend process; the database lock prevents a second worker process from
 silently competing. This is not a team, multi-user or remote service.
 
-At most four symbol, graph-neighbor, path or evidence queries may be active per
-API instance. Further requests in those families receive 429
-`QUERY_CAPACITY_EXCEEDED` and can retry; health requests are not counted against
-this admission limit. This bounds concurrent symbol searches and snapshot
-hydration, but does not guarantee fairness or cancel work when a client
-disconnects.
+At most four symbol, graph-neighbor, path, evidence, full-file source, static
+test-trace, or AI snapshot-hydration queries may be active per API instance.
+Further requests in those families receive 429 `QUERY_CAPACITY_EXCEEDED` and can
+retry; health requests are not counted against this admission limit. This bounds
+concurrent symbol searches and snapshot hydration, but does not guarantee
+fairness or cancel work when a client disconnects.
 
 The worker holds its advisory lock and executes worker SQL on one dedicated
 PostgreSQL session. If the session closes, the worker stops and the backend
@@ -162,8 +166,8 @@ AI synthesis is **disabled by default** (`GET /v1/ai/status` returns
 `503 AI_DISABLED` without hydrating snapshots or making outbound requests). When
 `CODETHREAD_AI_ENABLED=1` is set, the backend defaults to a local loopback
 OpenAI-compatible / Ollama endpoint (`http://127.0.0.1:11434/v1`). To use remote
-Gemini (`gemini-2.5-flash` default, override via `CODETHREAD_AI_MODEL`), set
-`CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`, and
+Gemini (`gemini-3.5-flash-lite` default, override via `CODETHREAD_AI_MODEL`),
+set `CODETHREAD_AI_PROVIDER=gemini`, `CODETHREAD_AI_ALLOW_REMOTE=1`, and
 `GEMINI_API_KEY` (key sent only via `x-goog-api-key`, never in query strings).
 Every AI claim is checked against the bounded verified `AiContextPacket`
 returned by `BackendQueryService` before transport (`ADR-0010`, `ADR-0011`).
@@ -184,9 +188,13 @@ returned by `BackendQueryService` before transport (`ADR-0010`, `ADR-0011`).
 | `GET /v1/scans/:id/projects`                           | Lists up to 32 project readiness rows and diagnostics.                                                                                                                                                                           |
 | `GET /v1/scans/:id/files?offset=0`                     | Returns a deterministic page of 50 committed input files; offset range 0–1,256.                                                                                                                                                  |
 | `GET /v1/scans/:id/projects/:projectId/symbols`        | Snapshot-scoped 50-row search; query max 256, offset range 0–20,000.                                                                                                                                                             |
+| `GET /v1/scans/:id/projects/:projectId/files/content`  | Verified full-file source read (`path` query param) from retained `source_object` bytes (`SHA-256`, 256 KiB cap, zero working-tree fallback).                                                                                    |
 | `POST /v1/scans/:id/projects/:projectId/neighbors`     | Validated bounded graph-neighbor projection.                                                                                                                                                                                     |
 | `POST /v1/scans/:id/projects/:projectId/paths`         | Validated bounded exact-symbol path projection.                                                                                                                                                                                  |
 | `POST /v1/scans/:id/projects/:projectId/evidence`      | Verified source excerpts for requested evidence IDs.                                                                                                                                                                             |
+| `POST /v1/scans/:id/projects/:projectId/tests`         | Static Jest/Vitest test suite and case catalog for a completed project snapshot (`ADR-0013`).                                                                                                                                    |
+| `POST /v1/scans/:id/projects/:projectId/test-trace`    | Bounded static test-to-production symbol trace (calls, spies, mocks, assertions) without executing tests (`ADR-0013`).                                                                                                           |
+| `POST /v1/scans/:id/projects/:projectId/symbol-tests`  | Reverse lookup of static test cases referencing a production symbol (`ADR-0013`).                                                                                                                                                |
 | `GET /v1/ai/status`                                    | No body; returns opt-in AI availability (`enabled: false` by default, or `{enabled: true, provider, locality, model}` without secrets).                                                                                          |
 | `POST /v1/scans/:id/projects/:projectId/ai/synthesize` | Evidence-bound AI synthesis (`explain_trace`, `explain_path`, `explain_unknowns`, `suggest_next_steps`); 4 KiB request cap, 64 KiB response cap, 503 `AI_DISABLED` when off, 429 `AI_CAPACITY_EXCEEDED` above 2 in-flight calls. |
 
@@ -199,11 +207,11 @@ missing/invalid token, 403 Host/Origin rejection, 404 missing route/entity, 409
 state/idempotency/snapshot conflicts, 413 size limits, 415 media type, 429
 queue/query/AI admission, 500 sanitized internal failure and 503 unavailable
 service. Unknown paths or method/path combinations currently return 404. Only
-the documented `offset` and `query` keys are accepted on the paginated GET
-routes. Repeated or unknown keys return 400, and offsets must be unsigned
+the documented `offset`, `query`, and `path` keys are accepted on the respective
+GET routes. Repeated or unknown keys return 400, and offsets must be unsigned
 base-10 integers.
 
-All 17 persistent routes validate successful responses through the route-keyed
+All 21 persistent routes validate successful responses through the route-keyed
 schemas in `scripts/backend/http-contracts.ts`. Repository and scan queries are
 projected into explicit public DTOs, including ISO timestamps and decimal
 generation strings, so database driver rows are not the wire contract. Health
@@ -355,9 +363,12 @@ test opens a real partial PostgreSQL session in Chromium, checks
 CALLS/REFERENCES and source hashes, then reopens it after moving HEAD, removing
 the fixture repository and restarting the backend.
 
-Persisted test-case/test-step analysis is not exposed by the backend routes.
-Full graph/evidence queries currently hydrate and verify all facts/source bytes;
-only symbol search has a direct bounded SQL path. Authentication remains a
-single local bearer token. There is no remote deployment, automatic retention
-scheduler, general frontend rewrite or independent human semantic study. This
-candidate is not production approved.
+Static Jest/Vitest test-case/test-step facts are persisted inside
+`repository_snapshot.facts_json` and exposed via `POST .../tests`,
+`.../test-trace`, and `.../symbol-tests` (`ADR-0013`) without executing test
+code; standalone `getDiagnostics` and `relatedProductionSymbols` routes remain
+unexposed. Full graph, path, test-trace, and evidence queries currently hydrate
+and verify snapshot facts/source bytes; only symbol search has a direct bounded
+SQL path. Authentication remains a single local bearer token. There is no remote
+deployment, automatic retention scheduler, general frontend rewrite or
+independent human semantic study. This candidate is not production approved.

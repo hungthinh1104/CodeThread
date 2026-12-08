@@ -1,4 +1,8 @@
-import { idSchema } from '@codethread/code-model';
+import {
+  hashSchema,
+  idSchema,
+  snapshotPathSchema,
+} from '@codethread/code-model';
 import { z } from 'zod';
 import { aiStatusResponseSchema } from './ai-api.js';
 import { aiSynthesisResponseSchema } from './ai-queries.js';
@@ -10,6 +14,11 @@ import {
   getSourceEvidenceResponseSchema,
   listSymbolsResponseSchema,
 } from './source-queries.js';
+import {
+  findTestsForSymbolResponseSchema,
+  getTestTraceResponseSchema,
+  listTestsResponseSchema,
+} from './test-queries.js';
 
 const generation = z
   .union([
@@ -72,6 +81,20 @@ const registeredRepositorySchema = z.strictObject({
   id: idSchema,
   locator: repositoryLocatorSchema,
 });
+const clonedRepositorySchema = z.strictObject({
+  id: idSchema,
+  locator: repositoryLocatorSchema,
+  remoteUrl: z.string().min(1).max(2048),
+  commitId: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+});
+const pulledRepositorySchema = z.strictObject({
+  repositoryId: idSchema,
+  headBefore: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  headAfter: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  remoteHead: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  updated: z.boolean(),
+  fastForwarded: z.boolean(),
+});
 const acceptedScanSchema = z.strictObject({
   id: idSchema,
   repositoryId: idSchema,
@@ -120,12 +143,25 @@ const cancelSchema = z.strictObject({
   id: idSchema,
   state: z.literal('cancelled'),
 });
+export const backendFileContentResponseSchema = z.strictObject({
+  snapshotId: idSchema,
+  filePath: snapshotPathSchema,
+  contentHash: hashSchema,
+  byteLength: z.number().int().min(0).max(262144),
+  lineCount: z.number().int().min(1),
+  text: z.string(),
+});
+export type BackendFileContentResponse = z.infer<
+  typeof backendFileContentResponseSchema
+>;
 
 export const backendApiResponseSchemas = {
   'GET /v1/health': healthResponseSchema,
   'POST /v1/repositories': registeredRepositorySchema,
+  'POST /v1/repositories/clone': clonedRepositorySchema,
   'GET /v1/repositories': z.array(backendRepositoryResponseSchema).max(50),
   'GET /v1/repositories/:id': backendRepositoryResponseSchema,
+  'POST /v1/repositories/:id/pull': pulledRepositorySchema,
   'GET /v1/repositories/:id/scans': z.array(backendScanResponseSchema).max(25),
   'POST /v1/repositories/:id/scans': acceptedScanSchema,
   'GET /v1/scans/:id': backendScanResponseSchema,
@@ -134,11 +170,18 @@ export const backendApiResponseSchemas = {
   'GET /v1/scans/:id/projects': z.array(projectSchema).max(32),
   'GET /v1/scans/:id/files': filesSchema,
   'GET /v1/scans/:id/projects/:projectId/symbols': listSymbolsResponseSchema,
+  'GET /v1/scans/:id/projects/:projectId/files/content':
+    backendFileContentResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/neighbors':
     graphNeighborsResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/paths': findSymbolPathsResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/evidence':
     getSourceEvidenceResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/tests': listTestsResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/test-trace':
+    getTestTraceResponseSchema,
+  'POST /v1/scans/:id/projects/:projectId/symbol-tests':
+    findTestsForSymbolResponseSchema,
   'GET /v1/ai/status': aiStatusResponseSchema,
   'POST /v1/scans/:id/projects/:projectId/ai/synthesize':
     aiSynthesisResponseSchema,

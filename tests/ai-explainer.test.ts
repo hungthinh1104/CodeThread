@@ -177,7 +177,7 @@ describe('CT-AI-001 config and disabled-by-default guardrails', () => {
       enabled: true,
       provider: 'gemini',
       locality: 'remote',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
     });
 
     const ollama = loadAiConfig({

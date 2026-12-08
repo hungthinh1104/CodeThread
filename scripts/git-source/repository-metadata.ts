@@ -110,17 +110,43 @@ function relatedConfigurations(
   return related;
 }
 
+function activeSourceDirectories(sourcePaths: readonly string[]): Set<string> {
+  const dirs = new Set<string>(['']);
+  for (const filePath of sourcePaths) {
+    let dir = posix.dirname(filePath);
+    while (dir && dir !== '.' && !dirs.has(dir)) {
+      dirs.add(dir);
+      dir = posix.dirname(dir);
+    }
+  }
+  return dirs;
+}
+
 /** Acquire only compiler/workspace metadata and its pinned relative configuration closure. */
 export async function acquireRepositoryMetadata(
   entries: ReadonlyMap<string, PinnedEntry>,
   reader: GitObjectReader,
+  sourcePaths?: readonly string[],
 ): Promise<readonly PinnedInput[]> {
+  const activeDirs = sourcePaths
+    ? activeSourceDirectories(sourcePaths)
+    : undefined;
   const requested = new Set(
-    [...entries.keys()].filter((path) =>
-      /(?:^|\/)(?:tsconfig(?:\.[^/]*)?\.json|package\.json|pnpm-workspace\.yaml)$/.test(
-        path,
-      ),
-    ),
+    [...entries.keys()].filter((path) => {
+      if (
+        !/(?:^|\/)(?:tsconfig(?:\.[^/]*)?\.json|package\.json|pnpm-workspace\.yaml)$/.test(
+          path,
+        )
+      )
+        return false;
+      if (!activeDirs) return true;
+      const dir = posix.dirname(path);
+      return (
+        dir === '.' ||
+        activeDirs.has(dir) ||
+        posix.basename(path) === 'pnpm-workspace.yaml'
+      );
+    }),
   );
   const collected = new Map<string, PinnedInput>();
   let totalBytes = 0;

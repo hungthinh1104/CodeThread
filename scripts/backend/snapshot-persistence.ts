@@ -20,7 +20,7 @@ type Snapshot = {
 
 export async function protectSnapshotRead(db: Sql, snapshotId: string) {
   await db`SELECT pg_advisory_xact_lock_shared(
-    1919606126,hashtext(${snapshotId}::text))`;
+    1919606126,hashtext(${snapshotId}::uuid::text))`;
 }
 
 export async function loadSnapshot(

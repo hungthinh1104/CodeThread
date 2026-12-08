@@ -36,6 +36,102 @@ function compareSymbols(left: CodeSymbol, right: CodeSymbol): number {
   );
 }
 
+function moduleDirectory(filePath: string): string {
+  const parts = filePath.split('/').filter(Boolean);
+  if (parts.length <= 1) return '.';
+  if (parts.length === 2) return parts[0]!;
+  return `${parts[0]}/${parts[1]}`;
+}
+
+function summarizeProjectOverview(facts: AnalysisSnapshot['facts']) {
+  const incoming = new Map<string, Set<string>>();
+  const outgoing = new Map<string, Set<string>>();
+  const symbolById = new Map(
+    facts.symbols.map((sym) => [sym.id, sym] as const),
+  );
+  const moduleStats = new Map<
+    string,
+    { fileCount: number; symbolCount: number; exactRelationCount: number }
+  >();
+
+  for (const file of facts.files) {
+    const dir = moduleDirectory(file.path);
+    const stat = moduleStats.get(dir) ?? {
+      fileCount: 0,
+      symbolCount: 0,
+      exactRelationCount: 0,
+    };
+    stat.fileCount += 1;
+    moduleStats.set(dir, stat);
+  }
+  for (const sym of facts.symbols) {
+    const dir = moduleDirectory(sym.filePath);
+    const stat = moduleStats.get(dir);
+    if (stat) stat.symbolCount += 1;
+  }
+  for (const rel of facts.relations) {
+    if (rel.resolution.status !== 'exact') continue;
+    const targetId = rel.resolution.targetId;
+    if (rel.sourceSymbolId === targetId) continue;
+    if (!symbolById.has(rel.sourceSymbolId) || !symbolById.has(targetId))
+      continue;
+    let outSet = outgoing.get(rel.sourceSymbolId);
+    if (!outSet) {
+      outSet = new Set();
+      outgoing.set(rel.sourceSymbolId, outSet);
+    }
+    outSet.add(targetId);
+    let inSet = incoming.get(targetId);
+    if (!inSet) {
+      inSet = new Set();
+      incoming.set(targetId, inSet);
+    }
+    inSet.add(rel.sourceSymbolId);
+    const srcSym = symbolById.get(rel.sourceSymbolId)!;
+    const stat = moduleStats.get(moduleDirectory(srcSym.filePath));
+    if (stat) stat.exactRelationCount += 1;
+  }
+
+  const scored = facts.symbols.map((symbol) => ({
+    symbol,
+    incomingCount: incoming.get(symbol.id)?.size ?? 0,
+    outgoingCount: outgoing.get(symbol.id)?.size ?? 0,
+  }));
+
+  const entryPoints = scored
+    .filter((item) => item.outgoingCount > 0)
+    .sort(
+      (a, b) =>
+        (a.incomingCount === 0 ? 0 : 1) - (b.incomingCount === 0 ? 0 : 1) ||
+        b.outgoingCount - a.outgoingCount ||
+        a.incomingCount - b.incomingCount ||
+        compareSymbols(a.symbol, b.symbol),
+    )
+    .slice(0, 6);
+
+  const hotspots = scored
+    .filter((item) => item.incomingCount > 0)
+    .sort(
+      (a, b) =>
+        b.incomingCount - a.incomingCount ||
+        b.outgoingCount - a.outgoingCount ||
+        compareSymbols(a.symbol, b.symbol),
+    )
+    .slice(0, 6);
+
+  const modules = [...moduleStats.entries()]
+    .map(([directory, stat]) => ({ directory, ...stat }))
+    .sort(
+      (a, b) =>
+        b.symbolCount - a.symbolCount ||
+        b.fileCount - a.fileCount ||
+        ORDER(a.directory, b.directory),
+    )
+    .slice(0, 8);
+
+  return { entryPoints, hotspots, modules };
+}
+
 export function querySnapshot(
   snapshot: AnalysisSnapshot,
   investigation: ReturnType<typeof createInvestigation>,
@@ -50,6 +146,7 @@ export function querySnapshot(
       counts: snapshot.facts.counts,
       coverage: summarizeCoverage(snapshot.facts.coverageByCapability),
       coverageByCapability: snapshot.facts.coverageByCapability,
+      overview: summarizeProjectOverview(snapshot.facts),
     });
   }
   if (pathname === '/api/symbols') {

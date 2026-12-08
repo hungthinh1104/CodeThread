@@ -1,5 +1,6 @@
 import type {
   AnalysisInput,
+  AnalysisSnapshot,
   PreparedFile,
   ProjectDiagnostic,
 } from './analysis-types.js';
@@ -33,6 +34,21 @@ export interface RepositoryProjectPlan {
   inferredFiles: number;
   contextComplete: boolean;
 }
+export interface ProjectAnalysisSessionInput extends ProjectEnvironment {
+  repositoryId: string;
+  plan?: RepositoryProjectPlan;
+  heapLimitMiB?: number;
+}
+export interface ProjectAnalysisSession {
+  readonly plan: RepositoryProjectPlan;
+  readonly repositoryId: string;
+  analyzeContext(
+    context: RepositoryProject,
+    deadlineAt: number,
+    signal?: AbortSignal,
+  ): Promise<AnalysisSnapshot>;
+  close(): void;
+}
 export interface ProjectAnalysisInput extends ProjectEnvironment {
   repositoryId: string;
   configPath: string | null;
@@ -40,6 +56,8 @@ export interface ProjectAnalysisInput extends ProjectEnvironment {
   rootPaths?: readonly string[];
   deadlineMs?: number;
   heapLimitMiB?: number;
+  /** Optional reusable worker session created by createProjectAnalysisSession. */
+  session?: ProjectAnalysisSession;
 }
 export interface ProjectWorkerContext {
   configPath: string | null;
@@ -52,8 +70,8 @@ export interface ProjectWorkerContext {
 export const PROJECT_LIMITS = Object.freeze({
   maxProjects: 32,
   maxMemberships: 4000,
-  maxMetadataFiles: 256,
-  maxMetadataBytes: 4 * 1024 * 1024,
+  maxMetadataFiles: 512,
+  maxMetadataBytes: 8 * 1024 * 1024,
   maxContextSourceBytes: 128 * 1024 * 1024,
   maxSessionResultBytes: 128 * 1024 * 1024,
 });
