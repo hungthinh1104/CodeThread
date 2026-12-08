@@ -1,5 +1,6 @@
 import { ApiFailure, readViewer } from './api.ts';
 import type {
+  CodeSymbol,
   EvidenceProjection,
   FollowContextProjection,
   GraphProjection,
@@ -8,6 +9,7 @@ import type {
   Scope,
   SearchState,
   SessionProjection,
+  SymbolPage,
   WorkspaceMetadata,
 } from './types.ts';
 import type { NavigationEntry } from './useWorkspaceHistory.ts';
@@ -81,6 +83,18 @@ export function unwrapScoped<T>(value: ApiResponse<T>, scope: Scope): T {
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiFailure) return `${error.code}: ${error.message}`;
   return 'The local Investigation Workspace request failed.';
+}
+
+export function hasProjectionEvidence(
+  id: string,
+  graph: GraphProjection | null,
+  selected: CodeSymbol | null,
+): boolean {
+  return Boolean(
+    selected?.declarationEvidenceId === id ||
+    graph?.graph.evidenceRefs.some((item) => item.id === id) ||
+    graph?.unknowns.items.some((item) => item.evidenceId === id),
+  );
 }
 
 export function evidenceId(item: EvidenceProjection['items'][number]): string {
@@ -190,6 +204,25 @@ export async function readFollowContexts(
     },
   );
   return unwrapScoped(response, scope);
+}
+
+export async function readFirstFileSymbol(
+  filePath: string,
+  scope: Scope,
+): Promise<CodeSymbol | null> {
+  const response = await readViewer<ApiResponse<SymbolPage>>(
+    scope.scanId,
+    'symbols',
+    {
+      projectId: scope.projectId,
+      request: {
+        query: filePath.length > 256 ? filePath.slice(-256) : filePath,
+        offset: 0,
+      },
+    },
+  );
+  const page = unwrapScoped(response, scope);
+  return page.items.find((sym) => sym.filePath === filePath) ?? null;
 }
 
 export async function readSymbolPaths(

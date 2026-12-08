@@ -295,14 +295,43 @@ describe('workspace i18n switcher (EN / VI)', () => {
       await page.locator('.trace-graph-disclosure summary').click();
       await page.locator('.trace-col-label').first().waitFor();
 
-      // Clicking "entry" in Breadcrumb Trail jumps back cleanly
+      // Clicking an edge on TraceGraph opens call-site occurrence evidence in Evidence dock
+      await page.locator('.trace-edge').first().click({ force: true });
       await page
-        .locator('.investigation-trail')
-        .getByRole('button', { name: 'entry', exact: true })
-        .click();
-      await page.locator('.selected-symbol').getByText('hàm entry').waitFor();
+        .locator('#evidence-inspector')
+        .getByText('Chứng cứ vị trí gọi', { exact: true })
+        .waitFor();
 
-      // Return to Project Overview map in Vietnamese
+      // Quick Jump (Ctrl+K): search "leaf", press Enter to jump directly
+      await page.keyboard.press('Control+k');
+      await page.locator('#quick-jump-input').waitFor();
+      await page.fill('#quick-jump-input', 'leaf');
+      await page
+        .locator('.quick-jump-item')
+        .filter({ hasText: 'leaf' })
+        .first()
+        .waitFor();
+      await page.keyboard.press('Enter');
+      await page.locator('.selected-symbol').getByText('hàm leaf').waitFor();
+
+      // Keyboard shortcut "2" switches to Trace tab & syncs symbolId + view=trace into URL
+      await page.keyboard.press('2');
+      await page.waitForFunction(
+        () =>
+          window.location.search.includes('symbolId=') &&
+          window.location.search.includes('view=trace'),
+      );
+
+      // Reload (F5) preserves Vietnamese locale AND deep-linked symbol + Trace tab
+      await page.reload();
+      await page.locator('#explorer-heading').waitFor();
+      await page.waitForFunction(() => document.documentElement.lang === 'vi');
+      await page.locator('.selected-symbol').getByText('hàm leaf').waitFor();
+      expect(
+        await page.locator('#trace-tab').getAttribute('aria-selected'),
+      ).toBe('true');
+
+      // Return to Project Overview map in Vietnamese and open mid
       await page.locator('.project-map-return-btn').click();
       await page.locator('.project-overview').waitFor();
       expect(await page.locator('.project-overview').innerText()).toContain(

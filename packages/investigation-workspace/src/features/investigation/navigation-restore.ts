@@ -1,12 +1,15 @@
 import {
   errorMessage,
   readEvidence,
+  readFirstFileSymbol,
   readGraph,
   readSession,
+  resolveFileProjectId,
 } from './scoped-api.ts';
 import type {
   CodeSymbol,
   EvidenceProjection,
+  FilePage,
   GraphProjection,
   ProjectContexts,
   Scope,
@@ -32,6 +35,68 @@ type RestoreCommit = {
   projection: GraphProjection | null;
   entry: NavigationEntry;
 };
+
+export async function openAnalyzedFile(params: {
+  file: FilePage['items'][number];
+  projects: ProjectContexts | null;
+  getScope: () => Scope | null;
+  isCurrent: () => boolean;
+  selectProject: (projectId: string) => Promise<Scope | null>;
+  filterByFilePath: (path: string) => void;
+  selectSymbol: (symbol: CodeSymbol, scope: Scope) => void;
+  setNotice: (message: string | null) => void;
+  reportError: (message: string | null) => void;
+}): Promise<void> {
+  const { file, projects, getScope, isCurrent } = params;
+  params.setNotice(null);
+  if (file.status !== 'analyzed') {
+    params.reportError(
+      file.analysisReason
+        ? `${file.status}: ${file.analysisReason}`
+        : `This file is ${file.status}; no source excerpt is available.`,
+    );
+    return;
+  }
+  const contextId = resolveFileProjectId(
+    file.projectIds,
+    getScope()?.projectId,
+    projects,
+  );
+  if (!contextId) {
+    params.reportError('No ready project context contains this analyzed file.');
+    return;
+  }
+  if (contextId !== getScope()?.projectId) {
+    const scope = await params.selectProject(contextId);
+    if (!scope || !isCurrent()) return;
+    const context = projects?.items.find((item) => item.id === contextId);
+    if (
+      scope.projectId !== contextId ||
+      scope.snapshotId !== context?.snapshotId
+    )
+      return;
+  }
+  const notice =
+    'Filtered declarations for this file; select a symbol to view excerpts or switch to Full file.';
+  params.filterByFilePath(file.path);
+  params.reportError(null);
+  params.setNotice(notice);
+  const activeScope = getScope();
+  if (!activeScope) return;
+  try {
+    const first = await readFirstFileSymbol(file.path, activeScope);
+    if (
+      first &&
+      isCurrent() &&
+      getScope()?.snapshotId === activeScope.snapshotId
+    ) {
+      params.selectSymbol(first, activeScope);
+      params.setNotice(notice);
+    }
+  } catch {
+    // Keep Explorer filtered even if auto-opening the first declaration fails.
+  }
+}
 
 export async function loadScopedDeclaration(params: {
   scope: Scope;

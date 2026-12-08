@@ -27,7 +27,7 @@ type Props = {
   selectedRelationId: string | null;
   onSelectEvidence: (
     id: string,
-    trigger: HTMLButtonElement,
+    trigger: HTMLElement | null,
     relationId?: string,
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
@@ -185,7 +185,12 @@ export function TracePanel(props: Props) {
         <TraceGraph
           graph={graph}
           rootSymbolId={root?.id ?? null}
+          depth={props.depth}
+          onDepthChange={props.onDepthChange}
           onFollowSymbol={props.onFollowSymbol}
+          onInspectEdge={(evId, relId) =>
+            props.onSelectEvidence(evId, null, relId)
+          }
         />
       ) : null}
       {graph?.relations.length ? (

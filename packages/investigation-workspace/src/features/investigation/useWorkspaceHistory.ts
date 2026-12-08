@@ -47,6 +47,34 @@ function buildTrail(
 
 const HISTORY_LIMIT = 40;
 
+function entryUrl(entry: NavigationEntry | null): string | undefined {
+  if (!entry?.root) return undefined;
+  if (typeof window !== 'undefined' && window.location.pathname !== '/')
+    return undefined;
+  const params = new URLSearchParams({
+    scanId: entry.scanId,
+    projectId: entry.projectId,
+    symbolId: entry.root.id,
+  });
+  if (entry.view !== 'source') params.set('view', entry.view);
+  return `/?${params.toString()}`;
+}
+
+function mergeHistoryState(key: string | null): Record<string, unknown> {
+  const prev =
+    typeof window !== 'undefined' &&
+    typeof window.history.state === 'object' &&
+    window.history.state !== null
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+  if (key === null) {
+    const rest = { ...prev };
+    delete rest.ctWorkspaceKey;
+    return rest;
+  }
+  return { ...prev, ctWorkspaceKey: key };
+}
+
 function keyFromState(state: unknown): string | null {
   return typeof state === 'object' &&
     state !== null &&
@@ -78,6 +106,7 @@ export function useWorkspaceHistory(
   const cursor = useRef(-1);
   const restoreSeq = useRef(0);
   const restoring = useRef(false);
+  const mountedRef = useRef(true);
   const pendingMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [controls, setControls] = useState<{
     canBack: boolean;
@@ -125,7 +154,10 @@ export function useWorkspaceHistory(
     entries.current =
       entry && key ? [{ key, entry, segment: Symbol(), offset: 0 }] : [];
     cursor.current = entries.current.length - 1;
-    window.history.replaceState(key ? { ctWorkspaceKey: key } : null, '');
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(entry);
+      window.history.replaceState(mergeHistoryState(key), '', url);
+    }
     updateControls();
   }
 
@@ -145,13 +177,28 @@ export function useWorkspaceHistory(
       segment: linked ? current.segment : Symbol(),
       offset: linked ? current.offset + 1 : 0,
     };
-    window.history.pushState({ ctWorkspaceKey: item.key }, '');
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(entry);
+      window.history.pushState(mergeHistoryState(item.key), '', url);
+    }
     entries.current = [
       ...entries.current.slice(0, cursor.current + 1),
       item,
     ].slice(-HISTORY_LIMIT);
     cursor.current = entries.current.length - 1;
     updateControls();
+  }
+
+  function syncView(view: NavigationEntry['view']) {
+    const current = entries.current[cursor.current];
+    if (!current || current.entry.view === view) return;
+    current.entry = { ...current.entry, view };
+    if (mountedRef.current && window.location.pathname === '/') {
+      const url = entryUrl(current.entry);
+      if (url) {
+        window.history.replaceState(mergeHistoryState(current.key), '', url);
+      }
+    }
   }
 
   function restoreEntry(item: StoredEntry) {
@@ -216,12 +263,14 @@ export function useWorkspaceHistory(
   });
 
   useEffect(() => {
+    mountedRef.current = true;
     window.addEventListener('popstate', onPopState);
     return () => {
+      mountedRef.current = false;
       clearPendingMoveTimer();
       window.removeEventListener('popstate', onPopState);
     };
   }, []);
 
-  return { ...controls, reset, push, move, jumpTo };
+  return { ...controls, reset, push, move, jumpTo, syncView };
 }

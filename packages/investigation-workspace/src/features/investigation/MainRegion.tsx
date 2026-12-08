@@ -56,7 +56,7 @@ export type MainModel = {
   onFilterModule: (directory: string) => void;
   onSelectEvidence: (
     id: string,
-    trigger: HTMLButtonElement,
+    trigger: HTMLElement | null,
     relationId?: string,
     verifiedFromPath?: boolean,
   ) => void;

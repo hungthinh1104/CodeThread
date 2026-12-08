@@ -68,6 +68,7 @@ export function ProjectOverview({
                     <button
                       type="button"
                       className="overview-symbol-btn"
+                      aria-label={`${item.symbol.name} — ${item.symbol.filePath}:${item.symbol.range.start.line}`}
                       onClick={() => onSelectSymbol(item.symbol)}
                     >
                       <span className="overview-symbol-top">
@@ -109,6 +110,7 @@ export function ProjectOverview({
                     <button
                       type="button"
                       className="overview-symbol-btn"
+                      aria-label={`${item.symbol.name} — ${item.symbol.filePath}:${item.symbol.range.start.line}`}
                       onClick={() => onSelectSymbol(item.symbol)}
                     >
                       <span className="overview-symbol-top">

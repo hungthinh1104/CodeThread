@@ -5,7 +5,10 @@ import type { CodeSymbol, GraphProjection } from './types.ts';
 type Props = {
   graph: GraphProjection['graph'];
   rootSymbolId?: string | null;
+  depth?: 1 | 2;
+  onDepthChange?: (depth: 1 | 2) => void;
   onFollowSymbol?: (symbol: CodeSymbol) => void;
+  onInspectEdge?: (evidenceId: string, relationId: string) => void;
 };
 
 type Point = { x: number; y: number };
@@ -152,7 +155,14 @@ function edgePath(source: Point, target: Point): string {
   return `M ${startX} ${startY} C ${middleX} ${startY}, ${middleX} ${endY}, ${endX} ${endY}`;
 }
 
-export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
+export function TraceGraph({
+  graph,
+  rootSymbolId,
+  depth,
+  onDepthChange,
+  onFollowSymbol,
+  onInspectEdge,
+}: Props) {
   const { m } = useI18n();
   const [open, setOpen] = useState(false);
   return (
@@ -165,15 +175,27 @@ export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
         <TraceDiagram
           graph={graph}
           rootSymbolId={rootSymbolId}
+          depth={depth}
+          onDepthChange={onDepthChange}
           onFollowSymbol={onFollowSymbol}
+          onInspectEdge={onInspectEdge}
         />
       ) : null}
     </details>
   );
 }
 
-function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
+function TraceDiagram({
+  graph,
+  rootSymbolId,
+  depth,
+  onDepthChange,
+  onFollowSymbol,
+  onInspectEdge,
+}: Props) {
   const { m, format } = useI18n();
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const symbols = graph.symbols;
   if (!symbols.length) return null;
   const { columns, positions, visibleRelations, width, height } =
@@ -189,6 +211,27 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       </section>
     );
   }
+  const hasFocus = hoveredNodeId !== null || hoveredEdgeId !== null;
+  const focusedNodeIds = new Set<string>();
+  const focusedEdgeIds = new Set<string>();
+  if (hoveredNodeId) {
+    focusedNodeIds.add(hoveredNodeId);
+    for (const rel of visibleRelations) {
+      const targetId = rel.resolution.targetId;
+      if (rel.sourceSymbolId === hoveredNodeId || targetId === hoveredNodeId) {
+        focusedEdgeIds.add(rel.id);
+        focusedNodeIds.add(rel.sourceSymbolId);
+        if (targetId) focusedNodeIds.add(targetId);
+      }
+    }
+  } else if (hoveredEdgeId) {
+    focusedEdgeIds.add(hoveredEdgeId);
+    const rel = visibleRelations.find((item) => item.id === hoveredEdgeId);
+    if (rel) {
+      focusedNodeIds.add(rel.sourceSymbolId);
+      if (rel.resolution.targetId) focusedNodeIds.add(rel.resolution.targetId);
+    }
+  }
   const nameById = new Map(symbols.map((symbol) => [symbol.id, symbol.name]));
   return (
     <section
@@ -198,14 +241,40 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       <div className="trace-graph-header">
         <div>
           <h3 id="trace-graph-heading">{m.trace.diagramHeading}</h3>
-          <p className="muted small">{m.trace.diagramSubtitle}</p>
+          <p className="muted small">{m.comprehension.graphHoverHint}</p>
         </div>
-        <div className="trace-graph-legend" aria-hidden="true">
-          <span className="legend-item legend-calls">CALLS</span>
-          <span className="legend-item legend-references">REFERENCES</span>
-          <span className="legend-item legend-root">
-            {m.trace.diagramActiveRoot}
-          </span>
+        <div className="trace-graph-controls">
+          {depth && onDepthChange ? (
+            <div
+              className="segmented-control"
+              role="group"
+              aria-label={m.comprehension.diagramDepthLabel}
+            >
+              <button
+                type="button"
+                className={`segment-btn${depth === 1 ? ' is-active' : ''}`}
+                aria-pressed={depth === 1}
+                onClick={() => onDepthChange(1)}
+              >
+                {m.comprehension.depthDirect}
+              </button>
+              <button
+                type="button"
+                className={`segment-btn${depth === 2 ? ' is-active' : ''}`}
+                aria-pressed={depth === 2}
+                onClick={() => onDepthChange(2)}
+              >
+                {m.comprehension.depthExpanded}
+              </button>
+            </div>
+          ) : null}
+          <div className="trace-graph-legend" aria-hidden="true">
+            <span className="legend-item legend-calls">CALLS</span>
+            <span className="legend-item legend-references">REFERENCES</span>
+            <span className="legend-item legend-root">
+              {m.trace.diagramActiveRoot}
+            </span>
+          </div>
         </div>
       </div>
       <p className="trace-graph-scroll-hint muted small">
@@ -294,21 +363,40 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                 : relation.kind === 'references'
                   ? 'trace-arrow-references'
                   : 'trace-arrow';
+            const d = edgePath(source, target);
+            const isHighlighted = hasFocus && focusedEdgeIds.has(relation.id);
+            const isDimmed = hasFocus && !isHighlighted;
             return (
               <g
                 key={relation.id}
-                className={`trace-edge trace-${relation.kind}`}
+                className={`trace-edge trace-${relation.kind}${isHighlighted ? ' is-highlighted' : ''}${isDimmed ? ' is-dimmed' : ''}${onInspectEdge ? ' is-clickable' : ''}`}
                 data-relation-id={relation.id}
+                onMouseEnter={() => setHoveredEdgeId(relation.id)}
+                onMouseLeave={() =>
+                  setHoveredEdgeId((prev) =>
+                    prev === relation.id ? null : prev,
+                  )
+                }
+                onClick={
+                  onInspectEdge
+                    ? () => onInspectEdge(relation.siteEvidenceId, relation.id)
+                    : undefined
+                }
               >
                 <path
-                  d={edgePath(source, target)}
+                  className="trace-edge-line"
+                  d={d}
                   markerEnd={`url(#${markerId})`}
-                >
+                />
+                <path className="trace-edge-hit" d={d}>
                   <title>
                     {relation.kind.toUpperCase()}:{' '}
                     {nameById.get(relation.sourceSymbolId)}
                     {' → '}
                     {nameById.get(targetId)}
+                    {onInspectEdge
+                      ? ` — ${m.comprehension.edgeInspectTitle}`
+                      : ''}
                   </title>
                 </path>
               </g>
@@ -319,16 +407,26 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
             if (!point) return null;
             const isRoot = rootSymbolId === symbol.id;
             const interactive = Boolean(onFollowSymbol) && !isRoot;
+            const isDimmed = hasFocus && !focusedNodeIds.has(symbol.id);
+            const isHighlighted = hasFocus && focusedNodeIds.has(symbol.id);
             return (
               <g
                 key={symbol.id}
-                className={`trace-node${isRoot ? ' trace-node-root' : ''}${interactive ? ' trace-node-interactive' : ''}`}
+                className={`trace-node${isRoot ? ' trace-node-root' : ''}${interactive ? ' trace-node-interactive' : ''}${isHighlighted ? ' is-highlighted' : ''}${isDimmed ? ' is-dimmed' : ''}`}
                 role={interactive ? 'button' : undefined}
                 tabIndex={interactive ? 0 : undefined}
                 aria-label={
                   interactive
                     ? format(m.trace.followSymbol, { name: symbol.name })
                     : undefined
+                }
+                onMouseEnter={() => setHoveredNodeId(symbol.id)}
+                onMouseLeave={() =>
+                  setHoveredNodeId((prev) => (prev === symbol.id ? null : prev))
+                }
+                onFocus={() => setHoveredNodeId(symbol.id)}
+                onBlur={() =>
+                  setHoveredNodeId((prev) => (prev === symbol.id ? null : prev))
                 }
                 onClick={
                   interactive ? () => onFollowSymbol!(symbol) : undefined

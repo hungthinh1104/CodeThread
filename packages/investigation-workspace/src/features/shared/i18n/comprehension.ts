@@ -41,6 +41,18 @@ export const enComprehension = {
   colCallees: 'Callees (+1)',
   colDownstream2: 'Downstream (+2)',
   edgeInspectTitle: 'Select edge to inspect call-site evidence',
+  graphHoverHint:
+    'Hover a node to isolate its flow · Click an edge to inspect call-site code',
+  diagramDepthLabel: 'Diagram depth',
+  quickJumpBtn: 'Quick jump',
+  quickJumpHeading: 'Quick jump to symbol',
+  quickJumpPlaceholder: 'Type a symbol name or file path…',
+  quickJumpScopeProject: 'Active project',
+  quickJumpScopeRepo: 'All projects',
+  quickJumpEmpty: 'Type or browse symbols to jump directly.',
+  quickJumpNoResults: 'No matching symbols found.',
+  quickJumpFooterHint: '↑↓ navigate · Enter open · Esc close',
+  shortcutsHint: 'Ctrl+K jump · Alt+←/→ history · 1-5 tabs · [ ] panes',
 } as const;
 
 export type ComprehensionMessages = {
@@ -90,4 +102,16 @@ export const viComprehension = {
   colCallees: 'Gọi tới',
   colDownstream2: 'Kế tiếp (+2)',
   edgeInspectTitle: 'Bấm cạnh để xem đoạn code tại đúng vị trí gọi',
+  graphHoverHint:
+    'Rê chuột vào node để tách riêng nhánh · Bấm cạnh để xem dòng code gọi',
+  diagramDepthLabel: 'Độ sâu sơ đồ',
+  quickJumpBtn: 'Tìm nhanh',
+  quickJumpHeading: 'Nhảy nhanh tới symbol',
+  quickJumpPlaceholder: 'Gõ tên hàm, method hoặc đường dẫn file…',
+  quickJumpScopeProject: 'Dự án đang chọn',
+  quickJumpScopeRepo: 'Toàn kho mã',
+  quickJumpEmpty: 'Gõ tên hoặc chọn nhanh symbol để mở ngay.',
+  quickJumpNoResults: 'Không tìm thấy symbol nào khớp.',
+  quickJumpFooterHint: '↑↓ chọn · Enter mở · Esc đóng',
+  shortcutsHint: 'Ctrl+K tìm nhanh · Alt+←/→ lịch sử · 1-5 tab · [ ] ẩn khung',
 } as const satisfies ComprehensionMessages;

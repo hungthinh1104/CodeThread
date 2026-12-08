@@ -1,12 +1,15 @@
 'use client';
 
+import { useState } from 'react';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { EvidenceInspector } from './EvidenceInspector.tsx';
 import { ExplorerRegion } from './ExplorerRegion.tsx';
 import { MainRegion } from './MainRegion.tsx';
+import { QuickJumpDialog } from './QuickJumpDialog.tsx';
 import { useWorkbenchLayout } from './useWorkbenchLayout.ts';
 import { useWorkspaceController } from './useWorkspaceController.ts';
+import { useWorkspaceShortcuts } from './useWorkspaceShortcuts.ts';
 
 function formatExpiry(expiresAt: string, locale: 'en' | 'vi'): string {
   const date = new Date(expiresAt);
@@ -31,13 +34,28 @@ export function InvestigationWorkspace() {
     inspectorModel,
   } = useWorkspaceController();
   const layout = useWorkbenchLayout();
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+
+  useWorkspaceShortcuts({
+    enabled: Boolean(workspace && explorerModel.projects),
+    quickJumpOpen,
+    inspectorModal: inspector.inspectorModal,
+    aiEnabled: mainModel.ai.aiStatus.enabled,
+    canBack: history.canBack,
+    canForward: history.canForward,
+    onToggleQuickJump: () => setQuickJumpOpen((prev) => !prev),
+    onMoveHistory: history.move,
+    onSelectView: mainModel.onViewChange,
+    onToggleExplorer: layout.toggleExplorer,
+    onToggleInspector: layout.toggleInspector,
+  });
 
   const activeRepo = explorerModel.repositories.find(
     (item) => item.id === explorerModel.selectedRepositoryId,
   );
   const handleSelectEvidence = (
     id: string,
-    trigger: HTMLButtonElement,
+    trigger: HTMLElement | null,
     relationId?: string,
     verifiedFromPath?: boolean,
   ) => {
@@ -63,6 +81,18 @@ export function InvestigationWorkspace() {
         }
         actions={
           <>
+            {workspace && explorerModel.projects ? (
+              <button
+                id="quick-jump-trigger"
+                type="button"
+                className="btn-subtle quick-jump-trigger"
+                onClick={() => setQuickJumpOpen(true)}
+                title={`${m.comprehension.quickJumpHeading} (Ctrl+K)`}
+              >
+                <span>{m.comprehension.quickJumpBtn}</span>
+                <kbd className="kbd-hint">Ctrl+K</kbd>
+              </button>
+            ) : null}
             <nav className="history-controls" aria-label={m.nav.historyLabel}>
               <button
                 type="button"
@@ -159,7 +189,9 @@ export function InvestigationWorkspace() {
         />
       </div>
       <AppStatusBar
-        summary={m.status.pinnedStatic}
+        summary={
+          workspace ? m.comprehension.shortcutsHint : m.status.pinnedStatic
+        }
         inert={inspector.inspectorModal}
         leftExtra={
           !inspector.compactViewport && layout.isCustomized ? (
@@ -188,6 +220,14 @@ export function InvestigationWorkspace() {
         }
         theme={layout.theme}
         onThemeChange={layout.setTheme}
+      />
+      <QuickJumpDialog
+        open={quickJumpOpen}
+        workspace={workspace}
+        projects={explorerModel.projects}
+        scope={mainModel.scope}
+        onClose={() => setQuickJumpOpen(false)}
+        onChooseSymbol={explorerModel.onChooseSymbol}
       />
     </div>
   );
