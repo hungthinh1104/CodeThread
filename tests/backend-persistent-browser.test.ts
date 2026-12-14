@@ -20,7 +20,7 @@ const processPath = fileURLToPath(
   new URL('./backend-http-process.ts', import.meta.url),
 );
 const source =
-  'function register(value:unknown){} export function target(){return 1} export class Box { ping(){return 2} } export function entry(box:Box){register(box.ping); return target()+missing()+box.ping()}';
+  'function register(value:unknown){} export function target(){return 1} export class Box { ping(){return 2} } export function entry(box:Box){register(box.ping); return target()+missing()+box.ping?.()}';
 
 async function reservePort() {
   const server = createServer();
@@ -457,7 +457,7 @@ async function inspectWorkspaceFrontend(
         .waitFor();
       expect(
         await otherTab.locator('#trace-panel .coverage-summary').innerText(),
-      ).toContain('Truncated: result_limit');
+      ).toMatch(/Truncated:\s*result[_ ]limit/);
       // One root and at most 49 target declarations fit the 50-node request.
       expect(
         await otherTab

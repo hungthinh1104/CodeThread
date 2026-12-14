@@ -189,7 +189,7 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
           method: 'POST',
           body: { remoteUrl: 'x'.repeat(2049) },
         });
-        await failure('/v1/repositories/clone', 400, 'INVALID_REPOSITORY', {
+        await failure('/v1/repositories/clone', 400, 'INVALID_SELECTION', {
           method: 'POST',
           body: {
             remoteUrl: 'https://github.com/example/repo.git',

@@ -86,6 +86,9 @@ BEGIN
     ORDER BY o.created_at,o.sha256
     LIMIT p_source_limit FOR UPDATE OF o SKIP LOCKED
   LOOP
+    IF NOT pg_try_advisory_xact_lock(1919606128, hashtext(candidate.sha256)) THEN
+      CONTINUE;
+    END IF;
     BEGIN
       DELETE FROM codethread.source_object o
         WHERE o.sha256=candidate.sha256

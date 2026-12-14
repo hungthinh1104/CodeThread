@@ -61,18 +61,14 @@ const configurationHash = digest(
   }),
 );
 
-function isTransientPostgresError(error: unknown): boolean {
+function isRetryablePostgresError(error: unknown): boolean {
   if (!(error instanceof PostgresError)) return false;
   const code = error.code;
   if (!code) return true;
-  return (
-    code === '40001' ||
-    code === '40P01' ||
-    code === '55P03' ||
-    code === '57014' ||
-    code.startsWith('08') ||
-    code.startsWith('53') ||
-    code.startsWith('57P')
+  return !(
+    code.startsWith('22') ||
+    code.startsWith('23') ||
+    code.startsWith('42')
   );
 }
 
@@ -644,8 +640,8 @@ export class ScanService {
       return 'completed';
     } catch (e) {
       this.verifyCurrentBuild();
-      const transientPg = isTransientPostgresError(e);
-      if (transientPg) this.processingFailure = true;
+      const retryablePg = isRetryablePostgresError(e);
+      if (retryablePg) this.processingFailure = true;
       const code =
         e instanceof Error && 'code' in e && typeof e.code === 'string'
           ? e.code
@@ -659,12 +655,12 @@ export class ScanService {
           attempt,
           code,
           message,
-          retry: transientPg,
+          retry: retryablePg,
           attempts: 0,
         };
         await this.settleFailure();
       }
-      if (transientPg) {
+      if (retryablePg) {
         throw e;
       }
       return 'failed';

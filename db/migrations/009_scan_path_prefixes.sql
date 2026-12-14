@@ -26,6 +26,8 @@ BEGIN
 
   IF NEW.state IS DISTINCT FROM OLD.state AND NOT (
        (OLD.state = 'queued' AND NEW.state IN ('running', 'cancelled'))
+       OR (OLD.state = 'queued' AND NEW.state = 'failed' AND OLD.attempt >= 5
+           AND NEW.error_code = 'RETRY_LIMIT_EXCEEDED')
        OR (OLD.state = 'running' AND NEW.state IN ('queued', 'succeeded', 'failed', 'cancelled'))
      ) THEN
     RAISE EXCEPTION 'invalid scan job state transition' USING ERRCODE = '23514';

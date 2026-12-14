@@ -126,14 +126,16 @@ also fail the command and must be reported as unavailable audit evidence, not a
 vulnerability finding or a clean audit. CI runs this as a separate step on both
 platforms; `pnpm check` needs no advisory service.
 
-Scoped parent overrides in `pnpm-workspace.yaml` pin `minimatch` `11.0.8` for
+Scoped parent overrides in `pnpm-workspace.yaml` pin `minimatch` `11.0.10` for
 ESLint `10.14.0`, `@eslint/config-array` `0.23.5`, and
 `@typescript-eslint/typescript-estree` `8.72.1` (addressing
 [GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249),
-[GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), and
-[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)), plus
-`cross-spawn` `7.1.0` for `eslint@10.14.0` (addressing
-[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)).
+[GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4), and
+[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)), plus
+`cross-spawn` `7.1.1` for `eslint@10.14.0` (addressing
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) and
+[GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)).
 Focused tests (`tests/tooling.test.ts`) exercise their actual glob, ignore,
 lint, and project-service consumers; strict engine/peer checks remain enabled.
 Remove the overrides when compatible parent releases admit patched dependencies.

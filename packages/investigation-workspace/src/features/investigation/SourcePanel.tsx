@@ -337,7 +337,7 @@ export function SourcePanel(props: Props) {
                 </code>
                 <span className="caption">
                   {format(m.source.excerptCaption, {
-                    snapshot: root.snapshotId.slice(0, 8),
+                    snapshot: root.snapshotId,
                   })}
                 </span>
               </div>

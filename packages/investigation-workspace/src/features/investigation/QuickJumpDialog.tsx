@@ -63,6 +63,7 @@ export function QuickJumpDialog({
         ? document.activeElement
         : null;
     setQuery('');
+    setItems([]);
     setActiveIndex(0);
     setError(null);
     setSettledKey('');
@@ -83,11 +84,12 @@ export function QuickJumpDialog({
     if (mode === 'project' && !scope) return;
     const gen = ++genRef.current;
     const currentKey = `${mode}\0${query}`;
+    setItems([]);
+    setLoading(true);
+    setError(null);
     const delay = query.length > 0 ? 120 : 0;
     const timer = setTimeout(() => {
       if (gen !== genRef.current) return;
-      setLoading(true);
-      setError(null);
       const req =
         mode === 'repository'
           ? readViewer<CatalogPage>(workspace.scanId, 'catalog', {

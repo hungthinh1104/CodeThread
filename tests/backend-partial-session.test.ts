@@ -140,7 +140,7 @@ describe.skipIf(!databaseUrl)('persistent partial repository sessions', () => {
               path: `packages/${name}/index.ts`,
               source:
                 name === 'a-fast'
-                  ? 'export function target(){return 1} export class Box { ping(){return 2} } export function entry(box:Box){const method=box.ping; return target()+missing()+box.ping()}'
+                  ? 'export function target(){return 1} export class Box { ping(){return 2} } export function entry(box:Box){const method=box.ping; return target()+missing()+box.ping?.()}'
                   : `export function ${name.replace('-', '')}(){return 1}`,
             },
           ]),

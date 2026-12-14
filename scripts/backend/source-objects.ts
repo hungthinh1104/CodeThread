@@ -24,9 +24,16 @@ export async function storeSourceObjects(
     unique.set(file.sha256, file.bytes);
   }
 
-  const entries = [...unique.entries()];
+  const entries = [...unique.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
   for (let offset = 0; offset < entries.length; offset += 200) {
     const chunk = entries.slice(offset, offset + 200);
+    const hashes = chunk.map(([sha256]) => sha256);
+    // Coordinate with prune_inactive_data without requiring UPDATE privilege on
+    // immutable source_object rows (FOR KEY SHARE requires UPDATE in PostgreSQL).
+    await db`SELECT pg_advisory_xact_lock_shared(1919606128, hashtext(h))
+      FROM unnest(${hashes}::text[]) AS h`;
     const values = chunk.map((_, index) => {
       const parameter = index * 3;
       return `($${parameter + 1},$${parameter + 2},$${parameter + 3})`;
@@ -44,13 +51,11 @@ export async function storeSourceObjects(
         parameters as Parameters<Database['unsafe']>[1],
       );
     await insertChunk();
-    const hashes = chunk.map(([sha256]) => sha256),
-      slots = hashes.map((_, index) => `$${index + 1}`).join(',');
+    const slots = hashes.map((_, index) => `$${index + 1}`).join(',');
     const readStored = () =>
       db.unsafe(
         `SELECT sha256,bytes,byte_length FROM codethread.source_object
-         WHERE sha256 IN (${slots})
-         FOR KEY SHARE`,
+         WHERE sha256 IN (${slots})`,
         hashes,
       );
     let stored = await readStored();
