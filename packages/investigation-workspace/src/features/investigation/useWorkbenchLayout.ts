@@ -339,6 +339,10 @@ export function useWorkbenchLayout() {
     setInspectorCollapsed(false);
   }, []);
 
+  const expandExplorer = useCallback(() => {
+    setExplorerCollapsed(false);
+  }, []);
+
   const expandInspector = useCallback(() => {
     setInspectorCollapsed(false);
   }, []);
@@ -362,6 +366,7 @@ export function useWorkbenchLayout() {
     isCustomized,
     toggleExplorer: () => setExplorerCollapsed((value) => !value),
     toggleInspector: () => setInspectorCollapsed((value) => !value),
+    expandExplorer,
     expandInspector,
     resetExplorerWidth: () => setExplorerWidth(DEFAULT_EXPLORER_WIDTH),
     resetInspectorSize: () => {

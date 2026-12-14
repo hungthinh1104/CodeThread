@@ -307,6 +307,8 @@ export const vi = {
       'Chứng cứ khai báo hiện tại. Bấm vào lời gọi ở Luồng gọi, bước ở Đường dẫn, hoặc trích dẫn ở Ghi chú AI để đối chiếu mã nguồn song song tại đây.',
     hintOccurrence:
       'Chứng cứ vị trí gọi cố định — giữ mở song song khi bạn điều tra.',
+    hintObservation:
+      'Chứng cứ quan sát tĩnh cố định — đối chiếu đúng dòng code của vị trí chưa phân giải hoặc chưa hỗ trợ.',
     labelSource: 'Nguồn',
     labelSha256: 'SHA-256',
     labelExtractor: 'Bộ trích xuất',

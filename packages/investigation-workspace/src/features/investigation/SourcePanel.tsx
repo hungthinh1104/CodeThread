@@ -3,6 +3,8 @@ import type { BackendFileContentResponse } from '@codethread/contracts';
 import { useI18n } from '../shared/i18n/index.tsx';
 import { ApiFailure, readViewer } from './api.ts';
 import { CodeExcerpt } from './CodeExcerpt.tsx';
+import { DirectConnectionsCard } from './DirectConnectionsCard.tsx';
+import { DirectFileView } from './DirectFileView.tsx';
 import { ProjectOverview } from './ProjectOverview.tsx';
 import { errorMessage } from './scoped-api.ts';
 import {
@@ -23,6 +25,7 @@ type Props = {
   scope: Scope | null;
   session: SessionProjection | null;
   root: CodeSymbol | null;
+  selectedFilePath: string | null;
   graph: GraphProjection | null;
   projectCount: number;
   evidence: EvidenceProjection['items'][number] | null;
@@ -35,6 +38,7 @@ type Props = {
     relationId?: string,
   ) => void;
   onFollowSymbol: (symbol: CodeSymbol) => void;
+  onShowProjectMap: () => void;
   onFilterModule: (directory: string) => void;
   onOpenTrace: () => void;
   contextCandidates: FollowContextProjection['candidates'];
@@ -158,7 +162,13 @@ export function SourcePanel(props: Props) {
       tabIndex={0}
     >
       {!root ? (
-        props.session ? (
+        props.selectedFilePath && scope ? (
+          <DirectFileView
+            scope={scope}
+            filePath={props.selectedFilePath}
+            onShowProjectMap={props.onShowProjectMap}
+          />
+        ) : props.session ? (
           <ProjectOverview
             session={props.session}
             onSelectSymbol={props.onFollowSymbol}
@@ -336,95 +346,11 @@ export function SourcePanel(props: Props) {
         </div>
       ) : null}
       {root && graph ? (
-        <section
-          className="source-connections-card"
-          aria-labelledby="source-connections-heading"
-        >
-          <div className="source-connections-header">
-            <h3 id="source-connections-heading">
-              {m.source.directConnections}
-            </h3>
-            <button
-              type="button"
-              className="btn-subtle small-btn"
-              onClick={props.onOpenTrace}
-            >
-              {m.source.openInTrace}
-            </button>
-          </div>
-          {connections.hasAny ? (
-            <div className="source-connections-groups">
-              {connections.callers.length > 0 ? (
-                <div className="source-connections-row">
-                  <span className="source-connections-label">
-                    {m.source.calledBy}
-                  </span>
-                  <div className="source-connections-chips">
-                    {connections.callers.slice(0, 6).map((sym) => (
-                      <button
-                        key={sym.id}
-                        type="button"
-                        className="btn-subtle source-link-chip"
-                        onClick={() => props.onFollowSymbol(sym)}
-                      >
-                        {sym.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {connections.calls.length > 0 ? (
-                <div className="source-connections-row">
-                  <span className="source-connections-label">
-                    {m.source.calls}
-                  </span>
-                  <div className="source-connections-chips">
-                    {connections.calls.slice(0, 8).map((sym) => (
-                      <button
-                        key={sym.id}
-                        type="button"
-                        className="btn-subtle source-link-chip"
-                        onClick={() => props.onFollowSymbol(sym)}
-                      >
-                        {sym.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {connections.references.length > 0 ? (
-                <div className="source-connections-row">
-                  <span className="source-connections-label">
-                    {m.source.references}
-                  </span>
-                  <div className="source-connections-chips">
-                    {connections.references.slice(0, 8).map((sym) => (
-                      <button
-                        key={sym.id}
-                        type="button"
-                        className="btn-subtle source-link-chip source-link-chip-ref"
-                        onClick={() => props.onFollowSymbol(sym)}
-                      >
-                        {sym.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {connections.nonExactCount > 0 ? (
-                <p className="source-connections-unknowns">
-                  {format(m.source.unknownsNotice, {
-                    count: connections.nonExactCount,
-                  })}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="muted small source-connections-empty">
-              {m.source.noDirectRelations}
-            </p>
-          )}
-        </section>
+        <DirectConnectionsCard
+          connections={connections}
+          onFollowSymbol={props.onFollowSymbol}
+          onOpenTrace={props.onOpenTrace}
+        />
       ) : null}
       {root && declaration?.status === 'unavailable' ? (
         <p className="notice warning" role="status">

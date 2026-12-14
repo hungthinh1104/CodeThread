@@ -8,6 +8,7 @@ export type NavigationEntry = {
   root: CodeSymbol | null;
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
+  depth?: 1 | 2;
   selectedRelationId: string | null;
   selectedEvidenceId: string | null;
   evidenceScopedToSnapshot?: boolean;
@@ -48,9 +49,15 @@ function buildTrail(
 const HISTORY_LIMIT = 40;
 
 function entryUrl(entry: NavigationEntry | null): string | undefined {
-  if (!entry?.root) return undefined;
   if (typeof window !== 'undefined' && window.location.pathname !== '/')
     return undefined;
+  if (!entry?.root) {
+    if (typeof window !== 'undefined' && window.location.search) {
+      const current = new URLSearchParams(window.location.search);
+      if (current.has('symbolId') || current.has('view')) return '/';
+    }
+    return undefined;
+  }
   const params = new URLSearchParams({
     scanId: entry.scanId,
     projectId: entry.projectId,
@@ -91,6 +98,7 @@ function sameEntry(left: NavigationEntry, right: NavigationEntry): boolean {
     left.snapshotId === right.snapshotId &&
     left.root?.id === right.root?.id &&
     left.direction === right.direction &&
+    (left.depth ?? 2) === (right.depth ?? 2) &&
     left.relationKinds.length === right.relationKinds.length &&
     left.relationKinds.every((kind) => right.relationKinds.includes(kind)) &&
     left.selectedRelationId === right.selectedRelationId &&

@@ -13,6 +13,7 @@ type AppHeaderProps = {
   screen: WorkspaceScreen;
   title: string;
   activeScanId?: string | null;
+  explicitScanIdOnly?: boolean;
   context?: ReactNode;
   actions?: ReactNode;
   inert?: boolean;
@@ -22,6 +23,7 @@ export function AppHeader({
   screen,
   title,
   activeScanId,
+  explicitScanIdOnly = false,
   context,
   actions,
   inert,
@@ -33,7 +35,9 @@ export function AppHeader({
     setRememberedScanId(readRememberedWorkspaceScan());
   }, [activeScanId, screen]);
 
-  const scanLinkId = activeScanId ?? rememberedScanId;
+  const scanLinkId = explicitScanIdOnly
+    ? (activeScanId ?? null)
+    : (activeScanId ?? rememberedScanId);
 
   return (
     <header className="page-header" inert={inert}>

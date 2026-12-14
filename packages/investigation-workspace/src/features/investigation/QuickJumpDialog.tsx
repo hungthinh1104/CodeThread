@@ -37,16 +37,22 @@ export function QuickJumpDialog({
     scope ? 'project' : 'repository',
   );
   const [items, setItems] = useState<SearchItem[]>([]);
+  const [settledKey, setSettledKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const genRef = useRef(0);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const requestKey = `${mode}\0${query}`;
 
   useEffect(() => {
     if (!open) {
       ++genRef.current;
+      setLoading(false);
+      setSettledKey('');
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
       if (prev?.isConnected) prev.focus();
@@ -59,14 +65,24 @@ export function QuickJumpDialog({
     setQuery('');
     setActiveIndex(0);
     setError(null);
+    setSettledKey('');
     setMode(scope ? 'project' : 'repository');
     window.requestAnimationFrame(() => inputRef.current?.focus());
   }, [open, scope?.projectId]);
 
   useEffect(() => {
+    if (!open) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>(
+      `[data-qj-idx="${activeIndex}"]`,
+    );
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, items.length]);
+
+  useEffect(() => {
     if (!open || !workspace || !projects) return;
     if (mode === 'project' && !scope) return;
     const gen = ++genRef.current;
+    const currentKey = `${mode}\0${query}`;
     const delay = query.length > 0 ? 120 : 0;
     const timer = setTimeout(() => {
       if (gen !== genRef.current) return;
@@ -113,6 +129,7 @@ export function QuickJumpDialog({
               })),
             );
           }
+          setSettledKey(currentKey);
           setActiveIndex(0);
         })
         .catch((err: unknown) => {
@@ -126,6 +143,8 @@ export function QuickJumpDialog({
   }, [open, workspace?.scanId, projects, scope?.snapshotId, mode, query]);
 
   if (!open) return null;
+
+  const isSettled = !loading && settledKey === requestKey;
 
   function choose(item: SearchItem) {
     previousFocusRef.current = null;
@@ -142,6 +161,7 @@ export function QuickJumpDialog({
       }}
     >
       <div
+        ref={dialogRef}
         className="quick-jump-dialog"
         role="dialog"
         aria-modal="true"
@@ -150,6 +170,23 @@ export function QuickJumpDialog({
           if (event.key === 'Escape') {
             event.preventDefault();
             onClose();
+          } else if (event.key === 'Tab' && dialogRef.current) {
+            const focusables = Array.from(
+              dialogRef.current.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+              ),
+            );
+            if (focusables.length > 0) {
+              const first = focusables[0]!;
+              const last = focusables[focusables.length - 1]!;
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              }
+            }
           } else if (event.key === 'ArrowDown') {
             event.preventDefault();
             setActiveIndex((idx) =>
@@ -160,7 +197,12 @@ export function QuickJumpDialog({
             setActiveIndex((idx) =>
               items.length ? (idx - 1 + items.length) % items.length : 0,
             );
-          } else if (event.key === 'Enter' && items[activeIndex]) {
+          } else if (
+            event.key === 'Enter' &&
+            event.target === inputRef.current &&
+            isSettled &&
+            items[activeIndex]
+          ) {
             event.preventDefault();
             choose(items[activeIndex]!);
           }
@@ -174,13 +216,18 @@ export function QuickJumpDialog({
             ref={inputRef}
             id="quick-jump-input"
             type="search"
+            aria-label={c.quickJumpHeading}
             value={query}
             maxLength={256}
             autoComplete="off"
             placeholder={c.quickJumpPlaceholder}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
-          <div className="segmented-control" role="group">
+          <div
+            className="segmented-control"
+            role="group"
+            aria-label={m.explorer.searchScope}
+          >
             {scope ? (
               <button
                 type="button"
@@ -213,15 +260,22 @@ export function QuickJumpDialog({
               {m.common.loading}
             </p>
           ) : items.length > 0 ? (
-            <ul className="quick-jump-list" role="listbox">
+            <ul
+              ref={listRef}
+              className="quick-jump-list"
+              role="listbox"
+              aria-label={c.quickJumpHeading}
+            >
               {items.map((item, idx) => (
                 <li
                   key={`${item.projectId}:${item.symbol.id}`}
-                  role="option"
-                  aria-selected={idx === activeIndex}
+                  role="presentation"
                 >
                   <button
                     type="button"
+                    role="option"
+                    aria-selected={idx === activeIndex}
+                    data-qj-idx={idx}
                     className={`quick-jump-item${idx === activeIndex ? ' is-active' : ''}`}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => choose(item)}

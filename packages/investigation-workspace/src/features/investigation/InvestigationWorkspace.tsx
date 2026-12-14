@@ -63,13 +63,19 @@ export function InvestigationWorkspace() {
     mainModel.onSelectEvidence(id, trigger, relationId, verifiedFromPath);
   };
 
+  const modalOpen = inspector.inspectorModal || quickJumpOpen;
+  const handleFilterModule = (directory: string) => {
+    layout.expandExplorer();
+    mainModel.onFilterModule(directory);
+  };
+
   return (
     <div className="page-shell">
       <AppHeader
         screen="investigate"
         title="Investigation Workspace"
         activeScanId={workspace?.scanId ?? null}
-        inert={inspector.inspectorModal}
+        inert={modalOpen}
         context={
           workspace && activeRepo ? (
             <>
@@ -140,7 +146,7 @@ export function InvestigationWorkspace() {
       />
       <div className="workspace-grid">
         <ExplorerRegion
-          inert={inspector.inspectorModal}
+          inert={modalOpen}
           compact={inspector.compactViewport}
           collapsed={!inspector.compactViewport && layout.explorerCollapsed}
           width={layout.explorerWidth}
@@ -153,9 +159,13 @@ export function InvestigationWorkspace() {
           model={explorerModel}
         />
         <MainRegion
-          inert={inspector.inspectorModal}
+          inert={modalOpen}
           headingRef={inspector.workspaceHeadingRef}
-          model={{ ...mainModel, onSelectEvidence: handleSelectEvidence }}
+          model={{
+            ...mainModel,
+            onSelectEvidence: handleSelectEvidence,
+            onFilterModule: handleFilterModule,
+          }}
         />
         <EvidenceInspector
           item={inspectorModel.item}
@@ -192,7 +202,7 @@ export function InvestigationWorkspace() {
         summary={
           workspace ? m.comprehension.shortcutsHint : m.status.pinnedStatic
         }
-        inert={inspector.inspectorModal}
+        inert={modalOpen}
         leftExtra={
           !inspector.compactViewport && layout.isCustomized ? (
             <button

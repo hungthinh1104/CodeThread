@@ -51,6 +51,12 @@ export function EvidenceInspector(props: Props) {
     setCopyStatus('idle');
   }, [props.item]);
 
+  useEffect(() => {
+    if (copyStatus === 'idle') return;
+    const timer = setTimeout(() => setCopyStatus('idle'), 1800);
+    return () => clearTimeout(timer);
+  }, [copyStatus]);
+
   useIsomorphicLayoutEffect(() => {
     if (!props.compact || !props.open) return;
     props.closeButtonRef.current?.focus();
@@ -228,7 +234,9 @@ export function EvidenceInspector(props: Props) {
                 <p className="evidence-hint">
                   {props.evidenceRole === 'declaration'
                     ? m.evidence.hintDeclaration
-                    : m.evidence.hintOccurrence}
+                    : props.evidenceRole === 'observation'
+                      ? m.evidence.hintObservation
+                      : m.evidence.hintOccurrence}
                 </p>
                 <dl className="evidence-meta">
                   <div>

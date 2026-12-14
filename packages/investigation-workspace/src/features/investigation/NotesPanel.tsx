@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatSymbolKind, useI18n } from '../shared/i18n/index.tsx';
 import { readViewer } from './api.ts';
 import { NotesResult } from './NotesResult.tsx';
-import { unwrapScoped, type ApiResponse } from './scoped-api.ts';
+import { errorMessage, unwrapScoped, type ApiResponse } from './scoped-api.ts';
 import type { AiNotesError } from './useAiNotes.ts';
 import type {
   AiStatusResponse,
@@ -61,6 +61,7 @@ export function NotesPanel(props: Props) {
   const [targetQuery, setTargetQuery] = useState('');
   const [candidates, setCandidates] = useState<CodeSymbol[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const searchGen = useRef(0);
 
@@ -72,6 +73,7 @@ export function NotesPanel(props: Props) {
     setTargetQuery('');
     setCandidates([]);
     setSearching(false);
+    setSearchError(null);
     setPickerOpen(false);
   }, [root?.id, scope?.snapshotId]);
 
@@ -82,6 +84,7 @@ export function NotesPanel(props: Props) {
     const timer = setTimeout(() => {
       if (gen !== searchGen.current) return;
       setSearching(true);
+      setSearchError(null);
       void readViewer<ApiResponse<SymbolPage>>(scope.scanId, 'symbols', {
         projectId: scope.projectId,
         request: { query: targetQuery, offset: 0 },
@@ -91,8 +94,11 @@ export function NotesPanel(props: Props) {
           const page = unwrapScoped(response, scope);
           setCandidates(page.items.filter((item) => item.id !== root.id));
         })
-        .catch(() => {
-          if (gen === searchGen.current) setCandidates([]);
+        .catch((err: unknown) => {
+          if (gen === searchGen.current) {
+            setCandidates([]);
+            setSearchError(errorMessage(err));
+          }
         })
         .finally(() => {
           if (gen === searchGen.current) setSearching(false);
@@ -271,6 +277,16 @@ export function NotesPanel(props: Props) {
                     </code>
                   </p>
                 ) : null}
+                {searching ? (
+                  <p className="muted small" role="status">
+                    {m.paths.searchingCandidates}
+                  </p>
+                ) : null}
+                {searchError ? (
+                  <p className="notice error" role="alert">
+                    {searchError}
+                  </p>
+                ) : null}
                 {!searching && candidates.length > 0 ? (
                   <ul
                     className="paths-candidate-list"
@@ -301,6 +317,8 @@ export function NotesPanel(props: Props) {
                       );
                     })}
                   </ul>
+                ) : !searching && !searchError ? (
+                  <p className="muted small">{m.paths.noCandidates}</p>
                 ) : null}
               </div>
             )

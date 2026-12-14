@@ -1798,7 +1798,7 @@ pre {
   border: 1px solid var(--ct-border-strong);
   border-radius: var(--ct-radius-md);
   background: var(--ct-surface);
-  box-shadow: 0 14px 40px rgb(0 0 0 / 32%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 28%);
   overflow: hidden;
 }
 
@@ -1888,6 +1888,13 @@ pre {
   padding: 7px 12px;
   border-top: 1px solid var(--ct-border);
   background: var(--ct-raised);
+}
+
+.meta-copy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .trace-node rect {

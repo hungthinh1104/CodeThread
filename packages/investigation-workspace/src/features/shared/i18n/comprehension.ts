@@ -53,6 +53,24 @@ export const enComprehension = {
   quickJumpNoResults: 'No matching symbols found.',
   quickJumpFooterHint: '↑↓ navigate · Enter open · Esc close',
   shortcutsHint: 'Ctrl+K jump · Alt+←/→ history · 1-5 tabs · [ ] panes',
+  copyLinkBtn: 'Copy link',
+  copiedLinkBtn: 'Link copied',
+  directFileHeading: 'Verified source file (no indexed declarations)',
+  directFileHint:
+    'This committed file has no extracted function/method declarations (e.g. barrel exports or type-only definitions).',
+  deepLinkMissingNotice:
+    'The linked symbol could not be found in this snapshot; showing Project map instead.',
+  moreConnections: '+{count} more in Trace',
+  rerunScanBtn: 'Re-run scan',
+  rerunningScan: 'Queuing…',
+  copyValueBtn: 'Copy',
+  copiedValueBtn: 'Copied',
+  metaScope: 'Scope',
+  scopeWholeRepo: 'Whole repository',
+  errorBoundaryTitle: 'Unexpected workspace error',
+  errorBoundaryBody:
+    'An unexpected client rendering error occurred. Your local snapshots and backend data are unaffected.',
+  errorBoundaryReload: 'Try again',
 } as const;
 
 export type ComprehensionMessages = {
@@ -114,4 +132,22 @@ export const viComprehension = {
   quickJumpNoResults: 'Không tìm thấy symbol nào khớp.',
   quickJumpFooterHint: '↑↓ chọn · Enter mở · Esc đóng',
   shortcutsHint: 'Ctrl+K tìm nhanh · Alt+←/→ lịch sử · 1-5 tab · [ ] ẩn khung',
+  copyLinkBtn: 'Chép liên kết',
+  copiedLinkBtn: 'Đã chép liên kết',
+  directFileHeading: 'File nguồn đã xác thực (không có khai báo hàm/method)',
+  directFileHint:
+    'File này không chứa khai báo hàm hoặc method nào được trích xuất (vd: file barrel export hoặc chỉ khai báo type).',
+  deepLinkMissingNotice:
+    'Không tìm thấy symbol trong liên kết ở snapshot này; đang hiển thị Bản đồ dự án.',
+  moreConnections: '+{count} kết nối khác ở Luồng gọi',
+  rerunScanBtn: 'Chạy lại bản quét',
+  rerunningScan: 'Đang xếp hàng…',
+  copyValueBtn: 'Chép',
+  copiedValueBtn: 'Đã chép',
+  metaScope: 'Phạm vi',
+  scopeWholeRepo: 'Toàn bộ kho mã',
+  errorBoundaryTitle: 'Đã xảy ra lỗi giao diện ngoài ý muốn',
+  errorBoundaryBody:
+    'Trình duyệt gặp lỗi hiển thị cục bộ. Dữ liệu snapshot và backend hoàn toàn không bị ảnh hưởng.',
+  errorBoundaryReload: 'Thử tải lại',
 } as const satisfies ComprehensionMessages;

@@ -9,6 +9,7 @@ import {
   readBackendProjectFileContent,
   registerBackendRepository,
 } from '../packages/investigation-workspace/src/server/backend-client.ts';
+import { POST as pullRepoRoute } from '../packages/investigation-workspace/src/app/api/repositories/[id]/pull/route.ts';
 import { POST as cancelScanRoute } from '../packages/investigation-workspace/src/app/api/scans/[id]/cancel/route.ts';
 import { POST as workspaceOperation } from '../packages/investigation-workspace/src/app/api/workspace/[...path]/route.ts';
 
@@ -373,5 +374,34 @@ describe('Investigation Workspace M3/M4 BFF routes and contract guards', () => {
         path: 'src/index.ts',
       }),
     ).rejects.toMatchObject({ status: 504, code: 'BACKEND_TIMEOUT' });
+  });
+
+  it('rejects non-empty pull request bodies and invalid pathPrefixes before calling backend', async () => {
+    const badPull = await pullRepoRoute(
+      new Request(
+        `http://127.0.0.1:3000/api/repositories/${repositoryId}/pull`,
+        {
+          method: 'POST',
+          headers: {
+            host: '127.0.0.1:3000',
+            origin: 'http://127.0.0.1:3000',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ unexpected: true }),
+        },
+      ),
+      { params: Promise.resolve({ id: repositoryId }) },
+    );
+    expect(badPull.status).toBe(400);
+
+    await expect(
+      queueBackendRepositoryScan(repositoryId, {
+        revision: 'HEAD',
+        pathPrefixes: ['../escape'],
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_REQUEST',
+    });
   });
 });

@@ -55,10 +55,12 @@ export function PathsPanel(props: Props) {
 
   const searchGen = useRef(0);
   const pathGen = useRef(0);
+  const pendingKindsRefresh = useRef(false);
 
   useEffect(() => {
     ++searchGen.current;
     ++pathGen.current;
+    pendingKindsRefresh.current = false;
     setTarget(null);
     setTargetQuery('');
     setCandidates([]);
@@ -73,13 +75,30 @@ export function PathsPanel(props: Props) {
   useEffect(() => {
     ++pathGen.current;
     if (target && scope && root && !props.hidden) {
+      pendingKindsRefresh.current = false;
       void runPathQuery(target, props.relationKinds, depth);
       return;
+    }
+    if (target && scope && root && props.hidden) {
+      pendingKindsRefresh.current = true;
     }
     setLoading(false);
     setResult(null);
     setError(null);
   }, [relationKindsKey]);
+
+  useEffect(() => {
+    if (
+      !props.hidden &&
+      pendingKindsRefresh.current &&
+      target &&
+      scope &&
+      root
+    ) {
+      pendingKindsRefresh.current = false;
+      void runPathQuery(target, props.relationKinds, depth);
+    }
+  }, [props.hidden]);
 
   useEffect(() => {
     if (props.hidden || !scope || !root) return;

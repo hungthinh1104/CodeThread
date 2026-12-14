@@ -123,7 +123,7 @@ export function RepositoryScansPanel(props: Props) {
                     {m.repositories.runScanHeading}
                   </h3>
                   <form
-                    className="inline-scan-form"
+                    className="scan-submit-form"
                     onSubmit={(event) => {
                       event.preventDefault();
                       const rev = revisionInput.trim() || 'HEAD';
@@ -138,45 +138,49 @@ export function RepositoryScansPanel(props: Props) {
                       );
                     }}
                   >
-                    <label
-                      className="field-label"
-                      htmlFor="scan-revision-input"
-                    >
-                      {m.repositories.revision}
-                    </label>
-                    <input
-                      id="scan-revision-input"
-                      type="text"
-                      maxLength={1024}
-                      value={revisionInput}
-                      onChange={(event) => setRevisionInput(event.target.value)}
-                      placeholder={m.repositories.revisionPlaceholder}
-                      disabled={props.scanPending}
-                    />
-                    <button
-                      className="btn-primary"
-                      type="submit"
-                      disabled={props.scanPending}
-                    >
-                      {props.scanPending
-                        ? m.repositories.queuing
-                        : m.repositories.runScanBtn}
-                    </button>
+                    <div className="inline-scan-form">
+                      <label
+                        className="field-label"
+                        htmlFor="scan-revision-input"
+                      >
+                        {m.repositories.revision}
+                      </label>
+                      <input
+                        id="scan-revision-input"
+                        type="text"
+                        maxLength={1024}
+                        value={revisionInput}
+                        onChange={(event) =>
+                          setRevisionInput(event.target.value)
+                        }
+                        placeholder={m.repositories.revisionPlaceholder}
+                        disabled={props.scanPending}
+                      />
+                      <button
+                        className="btn-primary"
+                        type="submit"
+                        disabled={props.scanPending}
+                      >
+                        {props.scanPending
+                          ? m.repositories.queuing
+                          : m.repositories.runScanBtn}
+                      </button>
+                    </div>
+                    <div className="scan-scope-field">
+                      <label className="field-label" htmlFor="scan-scope-input">
+                        {m.repositories.scopePrefixesLabel}
+                      </label>
+                      <input
+                        id="scan-scope-input"
+                        type="text"
+                        maxLength={2048}
+                        value={scopeInput}
+                        onChange={(event) => setScopeInput(event.target.value)}
+                        placeholder={m.repositories.scopePrefixesPlaceholder}
+                        disabled={props.scanPending}
+                      />
+                    </div>
                   </form>
-                  <div className="scan-scope-field">
-                    <label className="field-label" htmlFor="scan-scope-input">
-                      {m.repositories.scopePrefixesLabel}
-                    </label>
-                    <input
-                      id="scan-scope-input"
-                      type="text"
-                      maxLength={2048}
-                      value={scopeInput}
-                      onChange={(event) => setScopeInput(event.target.value)}
-                      placeholder={m.repositories.scopePrefixesPlaceholder}
-                      disabled={props.scanPending}
-                    />
-                  </div>
                   {props.scanNotice ? (
                     <p className="notice" role="status">
                       {props.scanNotice}
@@ -255,6 +259,9 @@ export function RepositoryScansPanel(props: Props) {
                             {scan.revision_selector}
                             {scan.git_commit_oid
                               ? ` · ${scan.git_commit_oid.slice(0, 12)}`
+                              : ''}
+                            {scan.path_prefixes && scan.path_prefixes.length > 0
+                              ? ` · ${scan.path_prefixes.join(', ')}`
                               : ''}
                           </span>
                           {scan.error_message ? (

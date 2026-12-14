@@ -38,6 +38,7 @@ export function TestsPanel({
 }: Props) {
   const { m, format } = useI18n();
   const [filterText, setFilterText] = useState('');
+  const [submittedFilter, setSubmittedFilter] = useState('');
   const [tests, setTests] = useState<ListTestsResponse | null>(null);
   const [testsLoading, setTestsLoading] = useState(false);
   const [testsError, setTestsError] = useState<string | null>(null);
@@ -46,6 +47,7 @@ export function TestsPanel({
     useState<FindTestsForSymbolResponse | null>(null);
   const [symbolTestsLoading, setSymbolTestsLoading] = useState(false);
   const [symbolTestsError, setSymbolTestsError] = useState<string | null>(null);
+  const [symbolTestsRetryTick, setSymbolTestsRetryTick] = useState(0);
 
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
   const [trace, setTrace] = useState<TestTrace | null>(null);
@@ -58,6 +60,8 @@ export function TestsPanel({
 
   async function loadTests(activeScope: Scope, text: string) {
     const gen = ++listGen.current;
+    const trimmed = text.trim();
+    setSubmittedFilter(trimmed);
     setTestsLoading(true);
     setTestsError(null);
     try {
@@ -69,7 +73,7 @@ export function TestsPanel({
         request: {
           snapshotId: activeScope.snapshotId,
           limit: 50,
-          filters: text.trim() ? { text: text.trim() } : {},
+          filters: trimmed ? { text: trimmed } : {},
         },
       });
       if (gen !== listGen.current) return;
@@ -129,6 +133,7 @@ export function TestsPanel({
     ++traceGen.current;
     loadedScopeKeyRef.current = null;
     setFilterText('');
+    setSubmittedFilter('');
     setTests(null);
     setTestsLoading(false);
     setTestsError(null);
@@ -201,6 +206,7 @@ export function TestsPanel({
     scope?.snapshotId,
     selected?.id,
     hidden,
+    symbolTestsRetryTick,
   ]);
 
   return (
@@ -232,9 +238,15 @@ export function TestsPanel({
                   {format(m.tests.loadingSymbolTests, { name: selected.name })}
                 </p>
               ) : symbolTestsError ? (
-                <p className="notice error" role="alert">
-                  {symbolTestsError}
-                </p>
+                <div className="notice error" role="alert">
+                  <span>{symbolTestsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSymbolTestsRetryTick((v) => v + 1)}
+                  >
+                    {m.tests.retry}
+                  </button>
+                </div>
               ) : symbolTests && symbolTests.items.length > 0 ? (
                 <>
                   <ul className="result-list">
@@ -316,14 +328,22 @@ export function TestsPanel({
               </p>
             ) : null}
             {testsError ? (
-              <p className="notice error" role="alert">
-                {testsError}
-              </p>
+              <div className="notice error" role="alert">
+                <span>{testsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadTests(scope, filterText)}
+                >
+                  {m.tests.retry}
+                </button>
+              </div>
             ) : null}
             {tests && tests.items.length === 0 ? (
               <p className="muted small">
-                {filterText.trim()
-                  ? `No static test matches “${filterText.trim()}”.`
+                {submittedFilter
+                  ? format(m.scan.noFilesMatchFilter, {
+                      query: submittedFilter,
+                    })
                   : m.tests.noTestsFound}
               </p>
             ) : null}
@@ -368,13 +388,21 @@ export function TestsPanel({
 
           {traceLoading ? (
             <p className="status-line" role="status">
-              Loading static test trace…
+              {m.tests.loadingTests}
             </p>
           ) : null}
           {traceError ? (
-            <p className="notice error" role="alert">
-              {traceError}
-            </p>
+            <div className="notice error" role="alert">
+              <span>{traceError}</span>
+              {selectedTestId ? (
+                <button
+                  type="button"
+                  onClick={() => void loadTrace(scope, selectedTestId)}
+                >
+                  {m.tests.retry}
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           {trace ? (

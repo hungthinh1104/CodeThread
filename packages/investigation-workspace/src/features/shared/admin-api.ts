@@ -20,6 +20,7 @@ export type ScanRecord = {
   state: ScanState;
   attempt: number;
   revision_selector: string;
+  path_prefixes?: string[] | null;
   git_commit_oid: string | null;
   git_tree_oid: string | null;
   activation_result: ActivationResult;

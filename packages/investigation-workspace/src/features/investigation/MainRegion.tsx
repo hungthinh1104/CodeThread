@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   formatCapabilityName,
   formatCoverageStatus,
@@ -28,6 +28,7 @@ import type {
 export type MainModel = {
   scope: Scope | null;
   selected: CodeSymbol | null;
+  selectedFilePath: string | null;
   evidence: EvidenceProjection['items'][number] | null;
   evidenceLoading: boolean;
   evidenceError: string | null;
@@ -97,6 +98,23 @@ type Props = {
 
 export function MainRegion({ inert, headingRef, model }: Props) {
   const { m } = useI18n();
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+  function copyCurrentLink() {
+    if (typeof window === 'undefined' || !navigator.clipboard?.writeText)
+      return;
+    void navigator.clipboard.writeText(window.location.href).then(() => {
+      setLinkCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setLinkCopied(false), 1800);
+    });
+  }
   const root = model.selected;
   const traceCount =
     (model.graph?.graph.relations.length ?? 0) +
@@ -121,6 +139,28 @@ export function MainRegion({ inert, headingRef, model }: Props) {
                 {root.filePath}:{root.range.start.line}:
                 {root.range.start.column}
               </code>
+              {model.session ? (
+                <button
+                  type="button"
+                  className="btn-ghost small-btn project-map-return-btn"
+                  onClick={model.onShowProjectMap}
+                >
+                  {m.comprehension.projectMapBtn}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn-ghost small-btn"
+                onClick={copyCurrentLink}
+              >
+                {linkCopied
+                  ? m.comprehension.copiedLinkBtn
+                  : m.comprehension.copyLinkBtn}
+              </button>
+            </p>
+          ) : model.selectedFilePath ? (
+            <p className="selected-symbol">
+              <code>{model.selectedFilePath}</code>
               {model.session ? (
                 <button
                   type="button"
@@ -272,6 +312,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             scope={model.scope}
             session={model.session}
             root={root}
+            selectedFilePath={model.selectedFilePath}
             graph={model.graph}
             projectCount={model.projectCount}
             evidence={model.evidence}
@@ -280,6 +321,7 @@ export function MainRegion({ inert, headingRef, model }: Props) {
             onRetryEvidence={model.onRetryEvidence}
             onSelectEvidence={model.onSelectEvidence}
             onFollowSymbol={model.onFollowSymbol}
+            onShowProjectMap={model.onShowProjectMap}
             onFilterModule={model.onFilterModule}
             onOpenTrace={() => model.onViewChange('trace')}
             contextCandidates={model.contextCandidates}

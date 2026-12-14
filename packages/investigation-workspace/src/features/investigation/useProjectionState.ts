@@ -32,6 +32,7 @@ export function useProjectionState({
   resetInspector,
 }: ProjectionInput) {
   const [selected, setSelected] = useState<CodeSymbol | null>(null);
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphProjection | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphError, setGraphError] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export function useProjectionState({
     invalidateProjectionReads();
     requestedEvidenceId.current = null;
     setSelected(null);
+    setSelectedFilePath(null);
     setGraph(null);
     setGraphError(null);
     setEvidence(null);
@@ -280,6 +282,8 @@ export function useProjectionState({
   return {
     selected,
     setSelected,
+    selectedFilePath,
+    setSelectedFilePath,
     graph,
     setGraph,
     graphLoading,

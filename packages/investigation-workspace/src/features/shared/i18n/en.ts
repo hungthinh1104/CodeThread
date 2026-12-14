@@ -306,6 +306,8 @@ export const en = {
       'Active declaration proof. Select any call in Trace, hop in Paths, or citation in Notes to compare call-site code here.',
     hintOccurrence:
       'Pinned call-site proof — stays open side by side while you explore.',
+    hintObservation:
+      'Pinned static observation proof — inspect the exact source line for this unresolved or unsupported site.',
     labelSource: 'Source',
     labelSha256: 'SHA-256',
     labelExtractor: 'Extractor',

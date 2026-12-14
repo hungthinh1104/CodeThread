@@ -16,10 +16,10 @@ export function ProjectOverview({
   const c = m.comprehension;
   const overview = session.overview;
   const { counts } = session;
-  const resolvedPct =
+  const resolvedLabel =
     counts.callSites > 0
-      ? Math.round((counts.exact / counts.callSites) * 100)
-      : 100;
+      ? `${Math.round((counts.exact / counts.callSites) * 100)}%`
+      : '—';
 
   return (
     <div
@@ -49,7 +49,7 @@ export function ProjectOverview({
         </div>
         <div className="overview-stat">
           <dt>{c.statResolutionRate}</dt>
-          <dd>{resolvedPct}%</dd>
+          <dd>{resolvedLabel}</dd>
         </div>
       </dl>
 

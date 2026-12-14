@@ -36,7 +36,10 @@ type SessionInput = {
   contextGenerationRef: RefObject<number>;
   navigationRestoreGenerationRef: RefObject<number>;
   selectionGenerationRef: RefObject<number>;
-  getFilterDefaults: () => Pick<NavigationEntry, 'relationKinds' | 'direction'>;
+  getFilterDefaults: () => Pick<
+    NavigationEntry,
+    'relationKinds' | 'direction' | 'depth'
+  >;
   onResetProject: (clearCatalog: boolean) => void;
   onResetWorkspace: () => void;
   onUnmountInvalidate: () => void;
@@ -205,10 +208,18 @@ export function useWorkspaceSession(input: SessionInput) {
       const ready = result.items.filter(
         (item) => item.status === 'ready' && item.snapshotId !== null,
       );
-      // Prefer the shallowest config (the repository root) so nested
-      // example/sub-projects do not make a fresh workspace look empty.
+      // Prefer the shallowest explicit tsconfig context over nested sub-projects,
+      // while never letting the fallback Default context override a real tsconfig
+      // or overriding an explicit backendInitial Default context.
       const depthOf = (label: string) => label.split('/').length;
-      const shallowest = ready.reduce<(typeof ready)[number] | undefined>(
+      const isDefaultContext = (label: string) =>
+        label.startsWith('Default context');
+      const explicitConfigs = ready.filter(
+        (item) => !isDefaultContext(item.label),
+      );
+      const shallowestExplicit = explicitConfigs.reduce<
+        (typeof ready)[number] | undefined
+      >(
         (best, item) =>
           !best || depthOf(item.label) < depthOf(best.label) ? item : best,
         undefined,
@@ -221,10 +232,11 @@ export function useWorkspaceSession(input: SessionInput) {
           ? ready.find((item) => item.id === preferredProjectId)
           : undefined) ??
         (backendInitial &&
-        shallowest &&
-        depthOf(backendInitial.label) <= depthOf(shallowest.label)
+        (!shallowestExplicit ||
+          isDefaultContext(backendInitial.label) ||
+          depthOf(backendInitial.label) <= depthOf(shallowestExplicit.label))
           ? backendInitial
-          : shallowest) ??
+          : shallowestExplicit) ??
         ready[0];
       if (!initial) {
         reportWorkspaceError(

@@ -6,6 +6,7 @@ import { ApiFailure } from '../investigation/api.ts';
 import { errorMessage } from '../investigation/scoped-api.ts';
 import {
   cancelAdminScan,
+  queueRepositoryScan,
   readRepositoryDetail,
   readScanDetail,
   readScanFiles,
@@ -15,13 +16,10 @@ import {
   type ScanRecord,
 } from '../shared/admin-api.ts';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
-import {
-  formatActivationResult,
-  formatDateTime,
-  useI18n,
-} from '../shared/i18n/index.tsx';
-import { ScanStateBadge, useStandaloneTheme } from '../shared/StatusChrome.tsx';
+import { useI18n } from '../shared/i18n/index.tsx';
+import { useStandaloneTheme } from '../shared/StatusChrome.tsx';
 import { ScanArtifactsPanel } from './ScanArtifactsPanel.tsx';
+import { ScanMetadataPanel } from './ScanMetadataPanel.tsx';
 
 const BASE_POLL_DELAY_MS = 1500;
 const MAX_POLL_DELAY_MS = 10_000;
@@ -33,7 +31,7 @@ function isScanActive(record: ScanRecord | null): boolean {
 }
 
 export function ScanDetailScreen({ scanId }: { scanId: string }) {
-  const { locale, m, format } = useI18n();
+  const { m } = useI18n();
   const { theme, setTheme } = useStandaloneTheme();
   const [scan, setScan] = useState<ScanRecord | null>(null);
   const [repoLabel, setRepoLabel] = useState<string | null>(null);
@@ -41,6 +39,7 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
   const [scanError, setScanError] = useState<string | null>(null);
   const [cancelPending, setCancelPending] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [rerunPending, setRerunPending] = useState(false);
   const [pollPaused, setPollPaused] = useState(false);
   const [pollEpoch, setPollEpoch] = useState(0);
 
@@ -144,6 +143,24 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
       }
     } finally {
       if (gen === cancelGen.current) setCancelPending(false);
+    }
+  }
+
+  async function handleRerunScan() {
+    if (!scan || rerunPending) return;
+    setRerunPending(true);
+    setCancelError(null);
+    try {
+      const { scan: queued } = await queueRepositoryScan(
+        scan.repository_id,
+        scan.revision_selector,
+        scan.path_prefixes ?? undefined,
+      );
+      window.location.assign(`/scans/${queued.id}`);
+    } catch (error) {
+      setCancelError(errorMessage(error));
+    } finally {
+      setRerunPending(false);
     }
   }
 
@@ -324,6 +341,21 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
                 {cancelPending ? m.scan.cancelling : m.scan.cancelScan}
               </button>
             ) : null}
+            {scan &&
+            (scan.state === 'failed' ||
+              scan.state === 'cancelled' ||
+              scan.activation_result === 'stale') ? (
+              <button
+                className="btn-subtle"
+                type="button"
+                disabled={rerunPending}
+                onClick={() => void handleRerunScan()}
+              >
+                {rerunPending
+                  ? m.comprehension.rerunningScan
+                  : m.comprehension.rerunScanBtn}
+              </button>
+            ) : null}
             {scan?.state === 'succeeded' ? (
               <Link
                 className="btn-link btn-primary"
@@ -362,101 +394,12 @@ export function ScanDetailScreen({ scanId }: { scanId: string }) {
               </p>
             ) : null}
             {scan ? (
-              <>
-                <div className="scan-status-banner">
-                  <ScanStateBadge state={scan.state} />
-                  {scan.activation_result ? (
-                    <span
-                      className="muted small"
-                      title={scan.activation_result}
-                    >
-                      {m.scan.activationLabel}{' '}
-                      <strong>
-                        {formatActivationResult(m, scan.activation_result)}
-                      </strong>
-                    </span>
-                  ) : null}
-                </div>
-                {scan.activation_result === 'stale' ? (
-                  <p className="notice warning" role="status">
-                    {m.scan.staleNotice}
-                  </p>
-                ) : null}
-                {isActiveState ? (
-                  <div className="scan-actions">
-                    <span className="muted small" role="status">
-                      {pollPaused
-                        ? m.scan.pollingPausedMsg
-                        : m.scan.pollingActive}
-                    </span>
-                  </div>
-                ) : null}
-                {scan.error_code || scan.error_message ? (
-                  <div className="notice error" role="alert">
-                    <span>
-                      <strong>{scan.error_code ?? 'SCAN_FAILED'}:</strong>{' '}
-                      {scan.error_message ?? 'Scan did not complete.'}
-                    </span>
-                  </div>
-                ) : null}
-                <dl className="evidence-meta">
-                  {repoLabel ? (
-                    <div>
-                      <dt>{m.scan.metaRepository}</dt>
-                      <dd>
-                        <strong>{repoLabel}</strong>
-                      </dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>{m.scan.metaScanId}</dt>
-                    <dd>
-                      <code>{scan.id}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaRepoId}</dt>
-                    <dd>
-                      <code>{scan.repository_id}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaRevision}</dt>
-                    <dd>
-                      <code>{scan.revision_selector}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaCommit}</dt>
-                    <dd>
-                      <code>{scan.git_commit_oid ?? m.scan.notPinnedYet}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaTree}</dt>
-                    <dd>
-                      <code>{scan.git_tree_oid ?? '—'}</code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaGeneration}</dt>
-                    <dd>
-                      {format(m.scan.generationAttempt, {
-                        generation: scan.generation,
-                        attempt: scan.attempt,
-                      })}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaCreated}</dt>
-                    <dd>{formatDateTime(scan.created_at, locale)}</dd>
-                  </div>
-                  <div>
-                    <dt>{m.scan.metaUpdated}</dt>
-                    <dd>{formatDateTime(scan.updated_at, locale)}</dd>
-                  </div>
-                </dl>
-              </>
+              <ScanMetadataPanel
+                scan={scan}
+                repoLabel={repoLabel}
+                isActiveState={isActiveState}
+                pollPaused={pollPaused}
+              />
             ) : null}
           </div>
         </aside>

@@ -84,13 +84,19 @@ export function useExplorerData({
   function updateSearchQuery(value: string) {
     setSearchQuery(value);
     setSearchOffset(0);
-    clearSearchResults();
+    ++searchGeneration.current;
+    setSearch(emptySearchState());
+    setSearchError(null);
+    setSearchLoading(Boolean(workspace && projects));
   }
 
   function updateSearchMode(value: 'project' | 'repository') {
     setSearchMode(value);
     setSearchOffset(0);
-    clearSearchResults();
+    ++searchGeneration.current;
+    setSearch(emptySearchState());
+    setSearchError(null);
+    setSearchLoading(Boolean(workspace && projects));
   }
 
   function filterByFilePath(path: string) {

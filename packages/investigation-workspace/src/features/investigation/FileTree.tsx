@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatFileStatus, useI18n } from '../shared/i18n/index.tsx';
 import type { FilePage } from './types.ts';
 
@@ -64,6 +64,10 @@ export function FileTree({ items, onChooseFile, onFilterFolder }: Props) {
     () => new Set(),
   );
 
+  useEffect(() => {
+    setCollapsed(new Set());
+  }, [items]);
+
   function toggleFolder(folderPath: string) {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -82,16 +86,11 @@ export function FileTree({ items, onChooseFile, onFilterFolder }: Props) {
     );
 
     return (
-      <ul className="folder-tree-list" role={depth === 0 ? 'tree' : 'group'}>
+      <ul className="folder-tree-list">
         {sortedFolders.map((folder) => {
           const isOpen = !collapsed.has(folder.fullPath);
           return (
-            <li
-              key={folder.fullPath}
-              className="folder-tree-branch"
-              role="treeitem"
-              aria-expanded={isOpen}
-            >
+            <li key={folder.fullPath} className="folder-tree-branch">
               <div className="folder-tree-row">
                 <button
                   type="button"
@@ -126,7 +125,7 @@ export function FileTree({ items, onChooseFile, onFilterFolder }: Props) {
         {sortedFiles.map((file) => {
           const baseName = file.path.split('/').at(-1) ?? file.path;
           return (
-            <li key={file.path} className="folder-tree-file" role="treeitem">
+            <li key={file.path} className="folder-tree-file">
               <button
                 type="button"
                 className="folder-file-btn"

@@ -44,6 +44,7 @@ export async function openAnalyzedFile(params: {
   selectProject: (projectId: string) => Promise<Scope | null>;
   filterByFilePath: (path: string) => void;
   selectSymbol: (symbol: CodeSymbol, scope: Scope) => void;
+  openDirectFile: (filePath: string, scope: Scope) => void;
   setNotice: (message: string | null) => void;
   reportError: (message: string | null) => void;
 }): Promise<void> {
@@ -85,16 +86,18 @@ export async function openAnalyzedFile(params: {
   if (!activeScope) return;
   try {
     const first = await readFirstFileSymbol(file.path, activeScope);
-    if (
-      first &&
-      isCurrent() &&
-      getScope()?.snapshotId === activeScope.snapshotId
-    ) {
+    if (!isCurrent() || getScope()?.snapshotId !== activeScope.snapshotId)
+      return;
+    if (first) {
       params.selectSymbol(first, activeScope);
       params.setNotice(notice);
+    } else {
+      params.openDirectFile(file.path, activeScope);
     }
   } catch {
-    // Keep Explorer filtered even if auto-opening the first declaration fails.
+    if (isCurrent() && getScope()?.snapshotId === activeScope.snapshotId) {
+      params.openDirectFile(file.path, activeScope);
+    }
   }
 }
 
@@ -105,6 +108,7 @@ export async function loadScopedDeclaration(params: {
   currentSession: SessionProjection | null;
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
+  depth?: 1 | 2;
   isCurrent: () => boolean;
   reportError: (message: string | null) => void;
   onCommit: (data: DeclarationCommit) => void;
@@ -125,6 +129,7 @@ export async function loadScopedDeclaration(params: {
       scope,
       params.relationKinds,
       params.direction,
+      params.depth ?? 2,
     );
     if (!isCurrent()) return false;
     const root = projection.graph.symbols.find(
@@ -203,6 +208,7 @@ export async function restoreNavigationEntry(params: {
           scope,
           entry.relationKinds,
           entry.direction,
+          entry.depth ?? 2,
         )
       : null;
     if (!isCurrent()) return;

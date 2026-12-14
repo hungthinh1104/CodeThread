@@ -237,6 +237,7 @@ export function RepositoriesScreen() {
         screen="repositories"
         title={m.repositories.screenTitle}
         activeScanId={selectedRepo?.activeScanId ?? null}
+        explicitScanIdOnly={Boolean(selectedRepo)}
         context={
           selectedRepo ? (
             <span className="header-context-repo">{selectedRepo.label}</span>

@@ -96,14 +96,18 @@ const cloneRepositoryBodySchema = z.strictObject({
   name: z.string().trim().min(1).max(64).optional(),
 });
 
+const pathPrefixBodySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .transform((value) => value.replace(/\/+$/, ''))
+  .pipe(fileContentPathSchema);
+
 const queueScanBodySchema = z.strictObject({
   revision: z.string().trim().min(1).max(1024).default('HEAD'),
   idempotencyKey: z.string().trim().min(1).max(128).optional(),
-  pathPrefixes: z
-    .array(z.string().trim().min(1).max(1024))
-    .min(1)
-    .max(64)
-    .optional(),
+  pathPrefixes: z.array(pathPrefixBodySchema).min(1).max(64).optional(),
 });
 
 function isTimeoutError(error: unknown): boolean {
@@ -712,12 +716,18 @@ export async function queueBackendRepositoryScan(
 ) {
   const id = parseUuidParam(repositoryId, 'repository identity');
   const parsed = queueScanBodySchema.safeParse(rawBody);
-  if (!parsed.success)
+  if (!parsed.success) {
+    const prefixIssue = parsed.error.issues.some((issue) =>
+      issue.path.includes('pathPrefixes'),
+    );
     throw new WorkspaceBffError(
       400,
       'INVALID_REQUEST',
-      'A valid Git revision selector is required.',
+      prefixIssue
+        ? 'Path prefixes must be 1 to 64 valid relative repository paths.'
+        : 'A valid Git revision selector is required.',
     );
+  }
   const { data } = await callBackend(
     'POST /v1/repositories/:id/scans',
     `/v1/repositories/${id}/scans`,

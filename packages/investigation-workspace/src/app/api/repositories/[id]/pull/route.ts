@@ -5,6 +5,7 @@ import {
   trustedLocalRequest,
 } from '../../../../../server/http.ts';
 import { pullBackendRepository } from '../../../../../server/backend-client.ts';
+import { assertEmptyBody } from '../../../../../server/workspace-bff.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,7 @@ export async function POST(
         },
         400,
       );
+    await assertEmptyBody(request);
     const { id } = await context.params;
     return jsonResponse(await pullBackendRepository(id));
   } catch (error) {
