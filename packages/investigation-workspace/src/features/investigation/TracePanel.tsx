@@ -181,7 +181,7 @@ export function TracePanel(props: Props) {
           </details>
         </div>
       ) : null}
-      {graph?.relations.length ? (
+      {!props.hidden && graph?.relations.length ? (
         <TraceGraph
           graph={graph}
           rootSymbolId={root?.id ?? null}

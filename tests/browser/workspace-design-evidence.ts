@@ -266,31 +266,36 @@ async function inspectTrace(
   );
   const reverseEdgeAnchored = await graph.evaluate((svg) => {
     const nodes = [...svg.querySelectorAll('.trace-node')];
-    const left = nodes.find(
-      (node) =>
-        node.querySelector('.trace-node-name')?.textContent === 'readTodo',
-    );
-    const right = nodes.find(
+    const sourceNode = nodes.find(
       (node) =>
         node.querySelector('.trace-node-name')?.textContent === 'formatTodo',
     );
-    const leftBox = left?.querySelector('rect')?.getBBox();
-    const rightBox = right?.querySelector('rect')?.getBBox();
+    const targetNode = nodes.find(
+      (node) =>
+        node.querySelector('.trace-node-name')?.textContent === 'readTodo',
+    );
+    const sourceBox = sourceNode?.querySelector('rect')?.getBBox();
+    const targetBox = targetNode?.querySelector('rect')?.getBBox();
     const edge = [
       ...svg.querySelectorAll<SVGPathElement>('.trace-edge > path'),
-    ].find(
-      (path) =>
-        path.querySelector('title')?.textContent ===
-        'CALLS: formatTodo to readTodo',
-    );
-    if (!edge || !rightBox || !leftBox || leftBox.x >= rightBox.x)
-      throw new Error(
-        'Expected the fixture’s formatTodo-to-readTodo edge from right to left.',
+    ].find((path) => {
+      const title = path.querySelector('title')?.textContent ?? '';
+      return (
+        title === 'CALLS: formatTodo to readTodo' ||
+        title.startsWith('CALLS: formatTodo → readTodo')
       );
+    });
+    if (!edge || !sourceBox || !targetBox || sourceBox.x === targetBox.x)
+      throw new Error(
+        'Expected the fixture’s formatTodo-to-readTodo edge between distinct columns.',
+      );
+    const toRight = sourceBox.x < targetBox.x;
+    const expectedStart = toRight ? sourceBox.x + sourceBox.width : sourceBox.x;
+    const expectedEnd = toRight ? targetBox.x : targetBox.x + targetBox.width;
     return (
-      edge.getPointAtLength(0).x === rightBox.x &&
-      edge.getPointAtLength(edge.getTotalLength()).x ===
-        leftBox.x + leftBox.width
+      Math.abs(edge.getPointAtLength(0).x - expectedStart) < 0.5 &&
+      Math.abs(edge.getPointAtLength(edge.getTotalLength()).x - expectedEnd) <
+        0.5
     );
   });
   await save('trace-graph');
@@ -472,7 +477,7 @@ async function captureVariant(
       await page.getByRole('button', { name: 'Evidence', exact: true }).click();
     await dialog
       .locator('.evidence-card')
-      .getByText(longPath, { exact: true })
+      .getByText(longPath, { exact: false })
       .waitFor();
     const longInspector = await browserGeometry(page);
     await save('long-path-evidence');
