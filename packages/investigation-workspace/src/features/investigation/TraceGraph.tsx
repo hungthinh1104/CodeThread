@@ -1,79 +1,108 @@
 import { useState } from 'react';
+import { useI18n, type Messages } from '../shared/i18n/index.tsx';
+import {
+  computeLayeredLayout,
+  edgePath,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  truncateLabel,
+} from './trace-graph-layout.ts';
 import type { CodeSymbol, GraphProjection } from './types.ts';
 
 type Props = {
   graph: GraphProjection['graph'];
   rootSymbolId?: string | null;
+  depth?: 1 | 2;
+  onDepthChange?: (depth: 1 | 2) => void;
   onFollowSymbol?: (symbol: CodeSymbol) => void;
+  onInspectEdge?: (evidenceId: string, relationId: string) => void;
 };
 
-type Point = { x: number; y: number };
-
-const nodeWidth = 176;
-const nodeHeight = 56;
-
-function truncateLabel(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+function columnLabel(m: Messages, layer: number): string {
+  if (layer <= -2) return m.comprehension.colUpstream2;
+  if (layer === -1) return m.comprehension.colCallers;
+  if (layer === 0) return m.comprehension.colActive;
+  if (layer === 1) return m.comprehension.colCallees;
+  return m.comprehension.colDownstream2;
 }
 
-function edgePath(source: Point, target: Point): string {
-  if (source.x === target.x && source.y === target.y) {
-    const right = source.x + nodeWidth;
-    return `M ${right} ${source.y + 14} C ${right + 42} ${source.y - 4}, ${right + 42} ${source.y + 62}, ${right} ${source.y + 44}`;
-  }
-  if (source.x === target.x) {
-    const below = target.y > source.y;
-    const x = source.x + nodeWidth / 2;
-    const startY = source.y + (below ? nodeHeight : 0);
-    const endY = target.y + (below ? 0 : nodeHeight);
-    return `M ${x} ${startY} L ${x} ${endY}`;
-  }
-  const toRight = source.x < target.x;
-  const startX = source.x + (toRight ? nodeWidth : 0);
-  const endX = target.x + (toRight ? 0 : nodeWidth);
-  const startY = source.y + nodeHeight / 2;
-  const endY = target.y + nodeHeight / 2;
-  const middleX = (startX + endX) / 2;
-  return `M ${startX} ${startY} C ${middleX} ${startY}, ${middleX} ${endY}, ${endX} ${endY}`;
-}
-
-export function TraceGraph({ graph, rootSymbolId, onFollowSymbol }: Props) {
+export function TraceGraph({
+  graph,
+  rootSymbolId,
+  depth,
+  onDepthChange,
+  onFollowSymbol,
+  onInspectEdge,
+}: Props) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <details
       className="trace-graph-disclosure"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Show exact relationship diagram</summary>
+      <summary>{open ? m.trace.hideDiagram : m.trace.showDiagram}</summary>
       {open ? (
         <TraceDiagram
           graph={graph}
           rootSymbolId={rootSymbolId}
+          depth={depth}
+          onDepthChange={onDepthChange}
           onFollowSymbol={onFollowSymbol}
+          onInspectEdge={onInspectEdge}
         />
       ) : null}
     </details>
   );
 }
 
-function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
+function TraceDiagram({
+  graph,
+  rootSymbolId,
+  depth,
+  onDepthChange,
+  onFollowSymbol,
+  onInspectEdge,
+}: Props) {
+  const { m, format } = useI18n();
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const symbols = graph.symbols;
   if (!symbols.length) return null;
-  const positions = new Map<string, Point>();
-  symbols.forEach((symbol, index) => {
-    positions.set(symbol.id, {
-      x: 24 + (index % 2) * 320,
-      y: 24 + Math.floor(index / 2) * 84,
-    });
-  });
-  const visibleRelations = graph.relations.filter(
-    (relation) =>
-      relation.resolution.status === 'exact' &&
-      relation.resolution.targetId !== null &&
-      positions.has(relation.sourceSymbolId) &&
-      positions.has(relation.resolution.targetId),
-  );
-  const height = Math.max(96, Math.ceil(symbols.length / 2) * 84 + 16);
+  const { columns, positions, visibleRelations, width, height } =
+    computeLayeredLayout(graph, rootSymbolId);
+  if (!visibleRelations.length) {
+    return (
+      <section
+        className="trace-graph-section"
+        aria-labelledby="trace-graph-heading"
+      >
+        <h3 id="trace-graph-heading">{m.trace.diagramHeading}</h3>
+        <p className="muted small">{m.trace.diagramEmpty}</p>
+      </section>
+    );
+  }
+  const hasFocus = hoveredNodeId !== null || hoveredEdgeId !== null;
+  const focusedNodeIds = new Set<string>();
+  const focusedEdgeIds = new Set<string>();
+  if (hoveredNodeId) {
+    focusedNodeIds.add(hoveredNodeId);
+    for (const rel of visibleRelations) {
+      const targetId = rel.resolution.targetId;
+      if (rel.sourceSymbolId === hoveredNodeId || targetId === hoveredNodeId) {
+        focusedEdgeIds.add(rel.id);
+        focusedNodeIds.add(rel.sourceSymbolId);
+        if (targetId) focusedNodeIds.add(targetId);
+      }
+    }
+  } else if (hoveredEdgeId) {
+    focusedEdgeIds.add(hoveredEdgeId);
+    const rel = visibleRelations.find((item) => item.id === hoveredEdgeId);
+    if (rel) {
+      focusedNodeIds.add(rel.sourceSymbolId);
+      if (rel.resolution.targetId) focusedNodeIds.add(rel.resolution.targetId);
+    }
+  }
   const nameById = new Map(symbols.map((symbol) => [symbol.id, symbol.name]));
   return (
     <section
@@ -82,20 +111,45 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
     >
       <div className="trace-graph-header">
         <div>
-          <h3 id="trace-graph-heading">Returned exact relationships</h3>
-          <p className="muted small">
-            Only returned symbols and exact edges are plotted. Select any
-            non-root node to follow it.
-          </p>
+          <h3 id="trace-graph-heading">{m.trace.diagramHeading}</h3>
+          <p className="muted small">{m.comprehension.graphHoverHint}</p>
         </div>
-        <div className="trace-graph-legend" aria-hidden="true">
-          <span className="legend-item legend-calls">CALLS</span>
-          <span className="legend-item legend-references">REFERENCES</span>
-          <span className="legend-item legend-root">Active root</span>
+        <div className="trace-graph-controls">
+          {depth && onDepthChange ? (
+            <div
+              className="segmented-control"
+              role="group"
+              aria-label={m.comprehension.diagramDepthLabel}
+            >
+              <button
+                type="button"
+                className={`segment-btn${depth === 1 ? ' is-active' : ''}`}
+                aria-pressed={depth === 1}
+                onClick={() => onDepthChange(1)}
+              >
+                {m.comprehension.depthDirect}
+              </button>
+              <button
+                type="button"
+                className={`segment-btn${depth === 2 ? ' is-active' : ''}`}
+                aria-pressed={depth === 2}
+                onClick={() => onDepthChange(2)}
+              >
+                {m.comprehension.depthExpanded}
+              </button>
+            </div>
+          ) : null}
+          <div className="trace-graph-legend" aria-hidden="true">
+            <span className="legend-item legend-calls">CALLS</span>
+            <span className="legend-item legend-references">REFERENCES</span>
+            <span className="legend-item legend-root">
+              {m.trace.diagramActiveRoot}
+            </span>
+          </div>
         </div>
       </div>
       <p className="trace-graph-scroll-hint muted small">
-        Scroll horizontally to view all diagram nodes.
+        {m.trace.diagramScrollHint}
       </p>
       <div
         className="trace-graph-scroll"
@@ -105,20 +159,14 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
       >
         <svg
           className="trace-graph"
-          role="img"
+          role="group"
           aria-label={`Bounded graph with ${symbols.length} returned symbols and ${visibleRelations.length} exact returned relationships.`}
-          viewBox={`0 0 544 ${height}`}
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
-            <pattern
-              id="trace-dot-grid"
-              width="16"
-              height="16"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="1.5" cy="1.5" r="0.9" className="trace-grid-dot" />
-            </pattern>
             <marker
               id="trace-arrow"
               markerWidth="8"
@@ -157,14 +205,23 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                   <rect
                     x={point.x + 4}
                     y={point.y + 4}
-                    width={nodeWidth - 8}
-                    height={nodeHeight - 8}
+                    width={NODE_WIDTH - 8}
+                    height={NODE_HEIGHT - 8}
                   />
                 </clipPath>
               );
             })}
           </defs>
-          <rect width="544" height={height} fill="url(#trace-dot-grid)" />
+          {columns.map((col) => (
+            <text
+              key={col.layer}
+              x={col.x + 2}
+              y={20}
+              className={`trace-col-label${col.layer === 0 ? ' is-root-col' : ''}`}
+            >
+              {columnLabel(m, col.layer)}
+            </text>
+          ))}
           {visibleRelations.map((relation) => {
             const source = positions.get(relation.sourceSymbolId);
             const targetId = relation.resolution.targetId;
@@ -177,21 +234,61 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                 : relation.kind === 'references'
                   ? 'trace-arrow-references'
                   : 'trace-arrow';
+            const d = edgePath(source, target);
+            const isHighlighted = hasFocus && focusedEdgeIds.has(relation.id);
+            const isDimmed = hasFocus && !isHighlighted;
+            const edgeLabel = `${relation.kind.toUpperCase()}: ${nameById.get(relation.sourceSymbolId) ?? ''} → ${nameById.get(targetId) ?? ''}`;
             return (
               <g
                 key={relation.id}
-                className={`trace-edge trace-${relation.kind}`}
+                className={`trace-edge trace-${relation.kind}${isHighlighted ? ' is-highlighted' : ''}${isDimmed ? ' is-dimmed' : ''}${onInspectEdge ? ' is-clickable' : ''}`}
                 data-relation-id={relation.id}
+                role={onInspectEdge ? 'button' : undefined}
+                tabIndex={onInspectEdge ? 0 : undefined}
+                aria-label={
+                  onInspectEdge
+                    ? `${edgeLabel} — ${m.comprehension.edgeInspectTitle}`
+                    : undefined
+                }
+                onMouseEnter={() => setHoveredEdgeId(relation.id)}
+                onMouseLeave={() =>
+                  setHoveredEdgeId((prev) =>
+                    prev === relation.id ? null : prev,
+                  )
+                }
+                onFocus={() => setHoveredEdgeId(relation.id)}
+                onBlur={() =>
+                  setHoveredEdgeId((prev) =>
+                    prev === relation.id ? null : prev,
+                  )
+                }
+                onClick={
+                  onInspectEdge
+                    ? () => onInspectEdge(relation.siteEvidenceId, relation.id)
+                    : undefined
+                }
+                onKeyDown={
+                  onInspectEdge
+                    ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          onInspectEdge(relation.siteEvidenceId, relation.id);
+                        }
+                      }
+                    : undefined
+                }
               >
                 <path
-                  d={edgePath(source, target)}
+                  className="trace-edge-line"
+                  d={d}
                   markerEnd={`url(#${markerId})`}
-                >
+                />
+                <path className="trace-edge-hit" d={d}>
                   <title>
-                    {relation.kind.toUpperCase()}:{' '}
-                    {nameById.get(relation.sourceSymbolId)}
-                    {' to '}
-                    {nameById.get(relation.resolution.targetId)}
+                    {edgeLabel}
+                    {onInspectEdge
+                      ? ` — ${m.comprehension.edgeInspectTitle}`
+                      : ''}
                   </title>
                 </path>
               </g>
@@ -202,13 +299,27 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
             if (!point) return null;
             const isRoot = rootSymbolId === symbol.id;
             const interactive = Boolean(onFollowSymbol) && !isRoot;
+            const isDimmed = hasFocus && !focusedNodeIds.has(symbol.id);
+            const isHighlighted = hasFocus && focusedNodeIds.has(symbol.id);
             return (
               <g
                 key={symbol.id}
-                className={`trace-node${isRoot ? ' trace-node-root' : ''}${interactive ? ' trace-node-interactive' : ''}`}
+                className={`trace-node${isRoot ? ' trace-node-root' : ''}${interactive ? ' trace-node-interactive' : ''}${isHighlighted ? ' is-highlighted' : ''}${isDimmed ? ' is-dimmed' : ''}`}
                 role={interactive ? 'button' : undefined}
                 tabIndex={interactive ? 0 : undefined}
-                aria-label={interactive ? `Follow ${symbol.name}` : undefined}
+                aria-label={
+                  interactive
+                    ? format(m.trace.followSymbol, { name: symbol.name })
+                    : undefined
+                }
+                onMouseEnter={() => setHoveredNodeId(symbol.id)}
+                onMouseLeave={() =>
+                  setHoveredNodeId((prev) => (prev === symbol.id ? null : prev))
+                }
+                onFocus={() => setHoveredNodeId(symbol.id)}
+                onBlur={() =>
+                  setHoveredNodeId((prev) => (prev === symbol.id ? null : prev))
+                }
                 onClick={
                   interactive ? () => onFollowSymbol!(symbol) : undefined
                 }
@@ -230,20 +341,20 @@ function TraceDiagram({ graph, rootSymbolId, onFollowSymbol }: Props) {
                 <rect
                   x={point.x}
                   y={point.y}
-                  width={nodeWidth}
-                  height={nodeHeight}
-                  rx="4"
+                  width={NODE_WIDTH}
+                  height={NODE_HEIGHT}
+                  rx="5"
                 />
                 <g clipPath={`url(#trace-node-clip-${index})`}>
                   <text
-                    x={point.x + 9}
+                    x={point.x + 10}
                     y={point.y + 22}
                     className="trace-node-name"
                   >
                     {truncateLabel(symbol.name, 22)}
                   </text>
                   <text
-                    x={point.x + 9}
+                    x={point.x + 10}
                     y={point.y + 42}
                     className="trace-node-location"
                   >

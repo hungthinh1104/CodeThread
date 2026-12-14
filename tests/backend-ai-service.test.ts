@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { analyzeManifest, COMPILER_PROFILE } from '@codethread/symbol-indexer';
 import { createInvestigation } from '@codethread/trace-engine';
 import { describe, expect, it } from 'vitest';
-import type { AiContextPacket } from '@codethread/contracts';
 import { createMockProvider } from '../scripts/ai/index.ts';
 import { BackendAiService } from '../scripts/backend/ai-service.ts';
 import type { AiProjectionReader } from '../scripts/backend/ai-service.ts';
@@ -133,9 +132,14 @@ describe('CT-AI-001 BackendAiService', () => {
           };
         });
       }
-      const packet = JSON.parse(
-        input.userPrompt.split('\n\n').at(-1)!,
-      ) as AiContextPacket;
+      const packet = JSON.parse(input.userPrompt.split('\n\n').at(-1)!) as {
+        relations: {
+          id: string;
+          from: string;
+          to: string | null;
+          siteEv: string;
+        }[];
+      };
       const rel = packet.relations[0]!;
       return {
         summary: 'entry statically calls helper.',
@@ -144,8 +148,8 @@ describe('CT-AI-001 BackendAiService', () => {
             text: 'entry statically calls helper.',
             claimType: 'observed_fact',
             assertedRelation: 'exact_call',
-            evidenceIds: [rel.siteEvidenceId],
-            symbolIds: [rel.sourceSymbolId, rel.targetSymbolId!],
+            evidenceIds: [rel.siteEv],
+            symbolIds: [rel.from, rel.to!],
             relationIds: [rel.id],
             diagnosticIds: [],
           },

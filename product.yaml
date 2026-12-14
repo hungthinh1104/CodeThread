@@ -40,9 +40,10 @@ v0:
   presentation: >-
     A bounded textual CLI, an opt-in loopback browser proof and the scoped
     CT-WORKSPACE-001B local Investigation Workspace candidate over persisted
-    snapshots. Its same-origin BFF only adapts existing validated read APIs; a
-    general frontend, repository administration, multiuser service and
-    production deployment remain gated.
+    snapshots. Its same-origin loopback BFF adapts validated read APIs plus
+    bounded local repository/scan intake and full-file verified source reads
+    (ADR-0014); a general frontend, multiuser service and production deployment
+    remain gated.
 research:
   title_role:
     The official thesis title is academic metadata, not a mandatory product
@@ -80,10 +81,13 @@ semantic_proof:
     Caller-supplied immutable UTF-8 manifests or pinned repository source with
     hash-verified compiler/workspace metadata in a virtual filesystem.
   capabilities: >-
-    Named functions, body-bearing identifier-named class methods as call owners,
-    supported direct identifier calls and partial source-backed method
-    references. TypeScript config aliases, relative imports and workspace
-    entries resolve only when the pinned compiler context proves a source path.
+    Named functions, module-scope const arrow/function-expression callables and
+    bounded class-method property calls (ADR-0012), body-bearing
+    identifier-named class methods as call owners, supported direct identifier
+    calls, partial source-backed method references, and optional static
+    Jest/Vitest test-trace extraction (ADR-0013). TypeScript config aliases,
+    relative imports and workspace entries resolve only when the pinned compiler
+    context proves a source path.
   exclusions:
     Re-exports, overload targets, dynamic dispatch, unsupported syntax,
     JavaScript, .tsx and external implementations remain unresolved or

@@ -413,6 +413,9 @@ export interface AnalysisFacts {
   observations: readonly AnalysisObservation[];
   coverageByCapability: Readonly<Record<string, CoverageStatus>>;
   counts: AnalysisCounts;
+  tests?: readonly TestCase[];
+  testSteps?: readonly TestStep[];
+  testLinks?: readonly TestCodeLink[];
 }
 export type SourceReadResult =
   | {

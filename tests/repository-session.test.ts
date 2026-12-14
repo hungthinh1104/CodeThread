@@ -433,4 +433,83 @@ describe('repository project execution', () => {
       'AMBIGUOUS_WORKSPACE_NAME',
     ]);
   });
+
+  it('reuses one project analysis session with exact fact parity against cold analyzeProject', async () => {
+    const file = (path: string, text: string) => {
+      const bytes = new TextEncoder().encode(text);
+      return {
+        path,
+        bytes,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      };
+    };
+    const files = [
+      file('packages/shared/util.ts', 'export function helper() { return 1; }'),
+      file(
+        'packages/a/index.ts',
+        "import { helper } from '../shared/util'; export function runA() { return helper(); }",
+      ),
+      file(
+        'packages/b/index.ts',
+        "import { helper } from '../shared/util'; export function runB() { return helper(); }",
+      ),
+    ];
+    const metadata = [
+      file(
+        'packages/a/tsconfig.json',
+        '{"compilerOptions":{"types":[],"target":"ES2023"},"files":["index.ts","../shared/util.ts"]}',
+      ),
+      file(
+        'packages/b/tsconfig.json',
+        '{"compilerOptions":{"types":[],"target":"ES2023"},"files":["index.ts","../shared/util.ts"]}',
+      ),
+    ];
+    const environment = {
+      files,
+      metadata,
+      workspacePackages: [],
+    };
+    const coldA = await symbolIndexer.analyzeProject({
+      ...environment,
+      repositoryId,
+      configPath: 'packages/a/tsconfig.json',
+    });
+    const coldB = await symbolIndexer.analyzeProject({
+      ...environment,
+      repositoryId,
+      configPath: 'packages/b/tsconfig.json',
+    });
+    const session = symbolIndexer.createProjectAnalysisSession({
+      ...environment,
+      repositoryId,
+    });
+    try {
+      const warmA = await symbolIndexer.analyzeProject({
+        ...environment,
+        session,
+        repositoryId,
+        configPath: 'packages/a/tsconfig.json',
+      });
+      const warmB = await symbolIndexer.analyzeProject({
+        ...environment,
+        session,
+        repositoryId,
+        configPath: 'packages/b/tsconfig.json',
+      });
+      expect(warmA.facts).toEqual(coldA.facts);
+      expect(warmB.facts).toEqual(coldB.facts);
+      expect(warmA.contextDiagnostics).toEqual(coldA.contextDiagnostics);
+      expect(warmB.contextDiagnostics).toEqual(coldB.contextDiagnostics);
+    } finally {
+      session.close();
+    }
+    await expect(
+      symbolIndexer.analyzeProject({
+        ...environment,
+        session,
+        repositoryId,
+        configPath: 'packages/a/tsconfig.json',
+      }),
+    ).rejects.toMatchObject({ code: 'ANALYSIS_FAILED' });
+  }, 30000);
 });

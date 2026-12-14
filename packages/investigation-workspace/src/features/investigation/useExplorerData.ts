@@ -84,13 +84,19 @@ export function useExplorerData({
   function updateSearchQuery(value: string) {
     setSearchQuery(value);
     setSearchOffset(0);
-    clearSearchResults();
+    ++searchGeneration.current;
+    setSearch(emptySearchState());
+    setSearchError(null);
+    setSearchLoading(Boolean(workspace && projects));
   }
 
   function updateSearchMode(value: 'project' | 'repository') {
     setSearchMode(value);
     setSearchOffset(0);
-    clearSearchResults();
+    ++searchGeneration.current;
+    setSearch(emptySearchState());
+    setSearchError(null);
+    setSearchLoading(Boolean(workspace && projects));
   }
 
   function filterByFilePath(path: string) {
@@ -165,6 +171,7 @@ export function useExplorerData({
     if (searchMode === 'project' && (!scope || !session)) return;
     const generation = ++searchGeneration.current;
     const contextGenerationAtStart = contextGenerationRef.current;
+    const delayMs = searchQuery.length > 0 ? 200 : 0;
     const timer = setTimeout(() => {
       if (generation !== searchGeneration.current) return;
       setSearchLoading(true);
@@ -249,7 +256,7 @@ export function useExplorerData({
         .finally(() => {
           if (generation === searchGeneration.current) setSearchLoading(false);
         });
-    }, 200);
+    }, delayMs);
     return () => clearTimeout(timer);
   }, [
     workspace?.scanId,

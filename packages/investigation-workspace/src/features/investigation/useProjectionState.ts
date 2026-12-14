@@ -32,6 +32,7 @@ export function useProjectionState({
   resetInspector,
 }: ProjectionInput) {
   const [selected, setSelected] = useState<CodeSymbol | null>(null);
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphProjection | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphError, setGraphError] = useState<string | null>(null);
@@ -46,6 +47,7 @@ export function useProjectionState({
   const [direction, setDirection] = useState<'outgoing' | 'incoming' | 'both'>(
     'both',
   );
+  const [depth, setDepth] = useState<1 | 2>(2);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(
     null,
   );
@@ -57,7 +59,7 @@ export function useProjectionState({
     string | null
   >(null);
   const [activeView, setActiveView] = useState<
-    'source' | 'trace' | 'paths' | 'notes'
+    'source' | 'trace' | 'paths' | 'tests' | 'notes'
   >('source');
 
   const graphGeneration = useRef(0);
@@ -85,6 +87,7 @@ export function useProjectionState({
     invalidateProjectionReads();
     requestedEvidenceId.current = null;
     setSelected(null);
+    setSelectedFilePath(null);
     setGraph(null);
     setGraphError(null);
     setEvidence(null);
@@ -101,7 +104,7 @@ export function useProjectionState({
     scope: Scope,
     kinds: ('calls' | 'references')[],
     requestedDirection: 'outgoing' | 'incoming' | 'both',
-    options?: { preserveDeclarationEvidence?: boolean },
+    options?: { preserveDeclarationEvidence?: boolean; depth?: 1 | 2 },
   ): Promise<GraphProjection | null> {
     const generation = ++graphGeneration.current;
     const rootSymbolId = typeof root === 'string' ? root : root.id;
@@ -128,6 +131,7 @@ export function useProjectionState({
         scope,
         kinds,
         requestedDirection,
+        options?.depth ?? depth,
       );
       if (
         generation !== graphGeneration.current ||
@@ -240,7 +244,9 @@ export function useProjectionState({
   function retryGraph() {
     const scope = scopeRef.current;
     if (scope && selected)
-      void loadGraph(selected, scope, relationKinds, direction);
+      void loadGraph(selected, scope, relationKinds, direction, {
+        preserveDeclarationEvidence: true,
+      });
   }
 
   function retryEvidence() {
@@ -276,6 +282,8 @@ export function useProjectionState({
   return {
     selected,
     setSelected,
+    selectedFilePath,
+    setSelectedFilePath,
     graph,
     setGraph,
     graphLoading,
@@ -289,6 +297,8 @@ export function useProjectionState({
     setRelationKinds,
     direction,
     setDirection,
+    depth,
+    setDepth,
     selectedRelationId,
     contextCandidates,
     contextSearchLoading,

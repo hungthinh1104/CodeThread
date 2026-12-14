@@ -32,7 +32,12 @@ export async function resolveGitExecutable(
 ): Promise<string> {
   const searchPath = process.env['PATH'] ?? '',
     extensions = process.platform === 'win32' ? ['.exe'] : [''];
-  for (const directory of searchPath.split(delimiter).filter(Boolean)) {
+  for (const rawDirectory of searchPath.split(delimiter).filter(Boolean)) {
+    const directory =
+      process.platform === 'win32'
+        ? rawDirectory.replace(/^"+|"+$/g, '')
+        : rawDirectory;
+    if (!directory) continue;
     for (const extension of extensions) {
       const candidate = resolve(directory, `git${extension}`);
       try {

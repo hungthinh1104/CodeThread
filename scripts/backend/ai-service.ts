@@ -217,7 +217,12 @@ export class BackendAiService {
         },
         callOptions,
       );
-      this.writeCache(cacheKey, response);
+      if (
+        response.summary !== null ||
+        response.verification.rejectedClaims === 0
+      ) {
+        this.writeCache(cacheKey, response);
+      }
       return response;
     } catch (error) {
       mapAiFailure(error);

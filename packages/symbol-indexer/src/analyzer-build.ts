@@ -43,7 +43,7 @@ export function analyzerBuildHash(): string {
     dirname(ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ES2023 })),
   );
   for (const name of readdirSync(compiler).sort()) {
-    if (name === 'typescript.js' || /^lib\.[a-z0-9.]+\.d\.ts$/.test(name))
+    if (name === 'typescript.js' || /^lib(?:\.[a-z0-9.]+)?\.d\.ts$/.test(name))
       add('typescript/' + name, join(compiler, name));
   }
   return digest.digest('hex');

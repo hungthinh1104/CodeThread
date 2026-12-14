@@ -1,14 +1,20 @@
-import { summarizeCoverage } from '@codethread/code-model';
+import { createHash } from 'node:crypto';
+import { snapshotPathSchema, summarizeCoverage } from '@codethread/code-model';
 import { z } from 'zod';
 import {
+  findTestsForSymbolRequestSchema,
   getSourceEvidenceRequestSchema,
+  getTestTraceRequestSchema,
   graphNeighborsRequestSchema,
   findSymbolPathsRequestSchema,
   listSymbolsRequestSchema,
+  listTestsRequestSchema,
   parseGetSourceEvidenceResult,
+  parseGetTestTraceResult,
   parseGraphNeighborsResult,
   parseFindSymbolPathsResult,
   parseListSymbolsResult,
+  parseListTestsResult,
 } from '@codethread/contracts';
 import type {
   FindSymbolPathsResponse,
@@ -25,7 +31,8 @@ import { searchPublishedSymbols } from './symbol-search.ts';
 import { ServiceError } from './service.ts';
 import type { ScanService } from './service.ts';
 
-type ProjectQuery = 'neighbors' | 'paths' | 'evidence';
+type ProjectQuery =
+  'neighbors' | 'paths' | 'evidence' | 'tests' | 'test-trace' | 'symbol-tests';
 const MAX_HEAVY_QUERIES = 4;
 const symbolSearchParameters = z.strictObject({
   query: z.string().max(256).default(''),
@@ -169,6 +176,82 @@ export class BackendQueryService {
     });
   }
 
+  async fileContent(jobId: string, projectId: string, rawPath: unknown) {
+    if (this.activeHeavyQueries >= MAX_HEAVY_QUERIES)
+      throw new ServiceError(
+        429,
+        'QUERY_CAPACITY_EXCEEDED',
+        'Too many symbol, graph or evidence queries are active; retry shortly.',
+      );
+    const filePath = snapshotPathSchema.parse(rawPath);
+    this.activeHeavyQueries++;
+    try {
+      return await withScanRead(this.db, jobId, async (db) => {
+        const snapshotId = await this.scans.publishedSnapshot(
+          jobId,
+          projectId,
+          db,
+        );
+        await protectSnapshotRead(db, snapshotId);
+        const rows = await db`
+          SELECT
+            f.path,
+            f.content_hash,
+            f.byte_length,
+            CASE
+              WHEN f.byte_length <= 262144 AND o.byte_length <= 262144
+                THEN o.bytes
+              ELSE NULL
+            END AS bytes
+          FROM codethread.snapshot_file f
+          JOIN codethread.source_object o ON o.sha256 = f.content_hash
+          WHERE f.snapshot_id = ${snapshotId} AND f.path = ${filePath}
+          LIMIT 1`;
+        const row = rows[0];
+        if (!row)
+          throw new ServiceError(
+            404,
+            'NOT_FOUND',
+            'Snapshot source file not found',
+          );
+        if (Number(row.byte_length) > 262144 || row.bytes == null)
+          throw new ServiceError(
+            413,
+            'FILE_TOO_LARGE',
+            'Source file exceeds the 256 KiB full-file viewer limit.',
+          );
+        const bytes = Buffer.from(row.bytes as Uint8Array);
+        if (bytes.byteLength > 262144)
+          throw new ServiceError(
+            413,
+            'FILE_TOO_LARGE',
+            'Source file exceeds the 256 KiB full-file viewer limit.',
+          );
+        const contentHash = String(row.content_hash);
+        const actualHash = createHash('sha256').update(bytes).digest('hex');
+        if (actualHash !== contentHash)
+          throw new Error('Stored source object hash mismatch');
+        const text = new TextDecoder('utf-8', {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
+        const lineCount = text.length
+          ? text.replace(/\r\n/g, '\n').split('\n').length
+          : 1;
+        return {
+          snapshotId,
+          filePath: String(row.path),
+          contentHash,
+          byteLength: bytes.byteLength,
+          lineCount,
+          text,
+        };
+      });
+    } finally {
+      this.activeHeavyQueries--;
+    }
+  }
+
   async project(
     jobId: string,
     projectId: string,
@@ -206,7 +289,13 @@ export class BackendQueryService {
           ? graphNeighborsRequestSchema.parse(input)
           : kind === 'paths'
             ? findSymbolPathsRequestSchema.parse(input)
-            : getSourceEvidenceRequestSchema.parse(input);
+            : kind === 'tests'
+              ? listTestsRequestSchema.parse(input)
+              : kind === 'test-trace'
+                ? getTestTraceRequestSchema.parse(input)
+                : kind === 'symbol-tests'
+                  ? findTestsForSymbolRequestSchema.parse(input)
+                  : getSourceEvidenceRequestSchema.parse(input);
       if (request.snapshotId !== expectedSnapshotId)
         throw new ServiceError(
           409,
@@ -230,6 +319,30 @@ export class BackendQueryService {
       const paths = findSymbolPathsRequestSchema.parse(input);
       return validateServerResult(() =>
         parseFindSymbolPathsResult(paths, investigation.paths(paths)),
+      );
+    }
+    if (kind === 'tests') {
+      const testsRequest = listTestsRequestSchema.parse(input);
+      return validateServerResult(() =>
+        parseListTestsResult(
+          testsRequest,
+          investigation.listTests(testsRequest),
+        ),
+      );
+    }
+    if (kind === 'test-trace') {
+      const traceRequest = getTestTraceRequestSchema.parse(input);
+      return validateServerResult(() =>
+        parseGetTestTraceResult(
+          traceRequest,
+          investigation.getTestTrace(traceRequest),
+        ),
+      );
+    }
+    if (kind === 'symbol-tests') {
+      const symbolTestsRequest = findTestsForSymbolRequestSchema.parse(input);
+      return validateServerResult(() =>
+        investigation.findTestsForSymbol(symbolTestsRequest),
       );
     }
     const evidence = getSourceEvidenceRequestSchema.parse(input);

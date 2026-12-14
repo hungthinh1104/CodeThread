@@ -4,7 +4,9 @@ node_modules/
 **/dist/
 packages/investigation-workspace/AGENTS.md
 packages/investigation-workspace/next-env.d.ts
+packages/investigation-workspace/tsconfig.workspace-test-*.json
 artifacts/
 *.tsbuildinfo
+*.log
 fixtures/semantic/sources/
 fixtures/external/**/closure/

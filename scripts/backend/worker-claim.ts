@@ -2,7 +2,7 @@ import type { Database } from './database.ts';
 
 export async function readQueuedScanForClaim(db: Database, jobId?: string) {
   const rows =
-    await db`SELECT j.id,j.repository_id,j.generation,j.revision_selector,
+    await db`SELECT j.id,j.repository_id,j.generation,j.revision_selector,j.path_prefixes,
     j.attempt,j.git_object_format,j.git_commit_oid,j.git_tree_oid,j.analyzer_build_hash,j.analyzer_version,
     r.local_locator FROM codethread.scan_job j JOIN codethread.repository r
       ON r.id=j.repository_id

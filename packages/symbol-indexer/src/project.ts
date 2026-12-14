@@ -28,7 +28,8 @@ export async function analyzeProject(input: ProjectAnalysisInput) {
       throw new AnalysisError('CANCELLED', 'Analysis cancelled');
   };
   checkDeadline();
-  const plan = planRepositoryProjects({ ...input, deadlineAt });
+  const plan =
+    input.session?.plan ?? planRepositoryProjects({ ...input, deadlineAt });
   checkDeadline();
   const context = plan.projects.find(
     (project) => project.configPath === input.configPath,
@@ -47,6 +48,9 @@ export async function analyzeProject(input: ProjectAnalysisInput) {
       'INVALID_MANIFEST',
       'Project roots differ from the pinned configuration',
     );
+  if (input.session) {
+    return input.session.analyzeContext(context, deadlineAt, input.signal);
+  }
   const prepared = prepareProjectEnvironment(input);
   checkDeadline();
   const deadlineMs = Math.floor(deadlineAt - performance.now());

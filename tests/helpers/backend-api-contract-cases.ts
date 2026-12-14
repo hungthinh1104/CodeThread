@@ -6,6 +6,10 @@ import type { BackendApiRoute } from '../../scripts/backend/http-contracts.ts';
 export const backendContractSource =
   'export function getValue() { return 7; }\n' +
   'export function consumer() { return getValue(); }\n' +
+  'declare function describe(name: string, fn: () => void): void;\n' +
+  'declare function it(name: string, fn: () => void): void;\n' +
+  'declare function expect(value: unknown): { toBe(expected: unknown): void };\n' +
+  "describe('contract', () => { it('invokes getValue', () => { expect(getValue()).toBe(7); }); });\n" +
   Array.from({ length: 51 }, (_, index) => {
     const number = String(index).padStart(3, '0');
     return `export function pageSymbol${number}() { return ${index}; }\n`;
@@ -56,6 +60,7 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
     { success, failure } = dependencies,
     source = backendContractSource;
   let cancelledScanId = '';
+  let clonedRepositoryId = '';
   function scanPath(): string {
     return `/v1/scans/${ctx().scanId}`;
   }
@@ -150,6 +155,50 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
       },
     },
     {
+      route: 'POST /v1/repositories/clone',
+      positive: async () => {
+        const remote = await dependencies.createRepositoryFixture();
+        const body = await success(
+          'POST /v1/repositories/clone',
+          '/v1/repositories/clone',
+          {
+            method: 'POST',
+            body: {
+              remoteUrl: remote,
+              name: `clone-${randomUUID().slice(0, 8)}`,
+            },
+          },
+        );
+        clonedRepositoryId = String(body.id);
+        expect(body.commitId).toMatch(/^[0-9a-f]{40}$/);
+        const readback = await success(
+          'GET /v1/repositories/:id',
+          `/v1/repositories/${clonedRepositoryId}`,
+        );
+        expect(readback).toMatchObject({ id: body.id, locator: body.locator });
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants('/v1/repositories/clone', {
+          remoteUrl: 'https://github.com/example/repo.git',
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_REQUEST', {
+          method: 'POST',
+          body: { remoteUrl: null },
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_REQUEST', {
+          method: 'POST',
+          body: { remoteUrl: 'x'.repeat(2049) },
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_SELECTION', {
+          method: 'POST',
+          body: {
+            remoteUrl: 'https://github.com/example/repo.git',
+            name: '..',
+          },
+        });
+      },
+    },
+    {
       route: 'GET /v1/repositories',
       positive: async () => {
         const rows = await success('GET /v1/repositories', '/v1/repositories');
@@ -179,6 +228,58 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
       negative: async () => {
         await failure('/v1/repositories/not-a-uuid', 400, 'INVALID_REQUEST');
         await failure(`/v1/repositories/${randomUUID()}`, 404, 'NOT_FOUND');
+      },
+    },
+    {
+      route: 'POST /v1/repositories/:id/pull',
+      positive: async () => {
+        if (!clonedRepositoryId) {
+          const remote = await dependencies.createRepositoryFixture();
+          const cloned = await success(
+            'POST /v1/repositories/clone',
+            '/v1/repositories/clone',
+            {
+              method: 'POST',
+              body: {
+                remoteUrl: remote,
+                name: `pull-${randomUUID().slice(0, 8)}`,
+              },
+            },
+          );
+          clonedRepositoryId = String(cloned.id);
+        }
+        const body = await success(
+          'POST /v1/repositories/:id/pull',
+          `/v1/repositories/${clonedRepositoryId}/pull`,
+          { method: 'POST' },
+        );
+        expect(body).toMatchObject({
+          repositoryId: clonedRepositoryId,
+          updated: false,
+          fastForwarded: false,
+        });
+      },
+      negative: async () => {
+        await failure(
+          `/v1/repositories/${ctx().repositoryId}/pull`,
+          400,
+          'INVALID_REQUEST',
+          { method: 'POST', body: { unexpected: true } },
+        );
+        await failure(
+          '/v1/repositories/not-a-uuid/pull',
+          400,
+          'INVALID_REQUEST',
+          {
+            method: 'POST',
+          },
+        );
+        await failure(
+          `/v1/repositories/${randomUUID()}/pull`,
+          404,
+          'NOT_FOUND',
+          { method: 'POST' },
+        );
       },
     },
     {
@@ -814,6 +915,125 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
               },
             },
           },
+        );
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/tests',
+      positive: async () => {
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/tests',
+          `${projectPath()}/tests`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, limit: 25 },
+          },
+        );
+        expect((body.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/tests`, {
+          snapshotId: ctx().snapshotId,
+        });
+        await failure(`${projectPath()}/tests`, 409, 'SNAPSHOT_MISMATCH', {
+          method: 'POST',
+          body: { snapshotId: randomUUID() },
+        });
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/test-trace',
+      positive: async () => {
+        const listed = await success(
+          'POST /v1/scans/:id/projects/:projectId/tests',
+          `${projectPath()}/tests`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, limit: 10 },
+          },
+        );
+        const testId = (listed.items as { id: string }[])[0]!.id;
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/test-trace',
+          `${projectPath()}/test-trace`,
+          {
+            method: 'POST',
+            body: { snapshotId: ctx().snapshotId, testId },
+          },
+        );
+        expect((body.steps as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/test-trace`, {
+          snapshotId: ctx().snapshotId,
+          testId: randomUUID(),
+        });
+        await failure(`${projectPath()}/test-trace`, 409, 'SNAPSHOT_MISMATCH', {
+          method: 'POST',
+          body: { snapshotId: randomUUID(), testId: randomUUID() },
+        });
+      },
+    },
+    {
+      route: 'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+      positive: async () => {
+        const body = await success(
+          'POST /v1/scans/:id/projects/:projectId/symbol-tests',
+          `${projectPath()}/symbol-tests`,
+          {
+            method: 'POST',
+            body: {
+              snapshotId: ctx().snapshotId,
+              symbolId: ctx().getValueId,
+              limit: 25,
+            },
+          },
+        );
+        expect((body.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants(`${projectPath()}/symbol-tests`, {
+          snapshotId: ctx().snapshotId,
+          symbolId: ctx().getValueId,
+        });
+        await failure(
+          `${projectPath()}/symbol-tests`,
+          409,
+          'SNAPSHOT_MISMATCH',
+          {
+            method: 'POST',
+            body: {
+              snapshotId: randomUUID(),
+              symbolId: ctx().getValueId,
+            },
+          },
+        );
+      },
+    },
+    {
+      route: 'GET /v1/scans/:id/projects/:projectId/files/content',
+      positive: async () => {
+        const body = await success(
+          'GET /v1/scans/:id/projects/:projectId/files/content',
+          `${projectPath()}/files/content?path=${encodeURIComponent('index.ts')}`,
+        );
+        expect(body).toMatchObject({
+          snapshotId: ctx().snapshotId,
+          filePath: 'index.ts',
+        });
+        expect(body.text).toBe(source);
+      },
+      negative: async () => {
+        await failure(`${projectPath()}/files/content`, 400, 'INVALID_REQUEST');
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('../escape.ts')}`,
+          400,
+          'INVALID_REQUEST',
+        );
+        await failure(
+          `${projectPath()}/files/content?path=${encodeURIComponent('missing.ts')}`,
+          404,
+          'NOT_FOUND',
         );
       },
     },

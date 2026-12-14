@@ -174,6 +174,8 @@ export async function persistScan(
         const serializedFacts = db.json(
           f as unknown as Parameters<Sql['json']>[0],
         );
+        await db`SELECT pg_advisory_xact_lock_shared(
+          1919606126, hashtext(${f.snapshotId}::text))`;
         const existing = (
           await db`SELECT state,repository_id,source_fingerprint,analyzer_version,
             analyzer_build_hash,configuration_hash,coverage,

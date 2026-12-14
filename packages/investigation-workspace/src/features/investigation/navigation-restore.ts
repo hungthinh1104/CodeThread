@@ -1,12 +1,15 @@
 import {
   errorMessage,
   readEvidence,
+  readFirstFileSymbol,
   readGraph,
   readSession,
+  resolveFileProjectId,
 } from './scoped-api.ts';
 import type {
   CodeSymbol,
   EvidenceProjection,
+  FilePage,
   GraphProjection,
   ProjectContexts,
   Scope,
@@ -33,6 +36,71 @@ type RestoreCommit = {
   entry: NavigationEntry;
 };
 
+export async function openAnalyzedFile(params: {
+  file: FilePage['items'][number];
+  projects: ProjectContexts | null;
+  getScope: () => Scope | null;
+  isCurrent: () => boolean;
+  selectProject: (projectId: string) => Promise<Scope | null>;
+  filterByFilePath: (path: string) => void;
+  selectSymbol: (symbol: CodeSymbol, scope: Scope) => void;
+  openDirectFile: (filePath: string, scope: Scope) => void;
+  setNotice: (message: string | null) => void;
+  reportError: (message: string | null) => void;
+}): Promise<void> {
+  const { file, projects, getScope, isCurrent } = params;
+  params.setNotice(null);
+  if (file.status !== 'analyzed') {
+    params.reportError(
+      file.analysisReason
+        ? `${file.status}: ${file.analysisReason}`
+        : `This file is ${file.status}; no source excerpt is available.`,
+    );
+    return;
+  }
+  const contextId = resolveFileProjectId(
+    file.projectIds,
+    getScope()?.projectId,
+    projects,
+  );
+  if (!contextId) {
+    params.reportError('No ready project context contains this analyzed file.');
+    return;
+  }
+  if (contextId !== getScope()?.projectId) {
+    const scope = await params.selectProject(contextId);
+    if (!scope || !isCurrent()) return;
+    const context = projects?.items.find((item) => item.id === contextId);
+    if (
+      scope.projectId !== contextId ||
+      scope.snapshotId !== context?.snapshotId
+    )
+      return;
+  }
+  const notice =
+    'Filtered declarations for this file; select a symbol to view excerpts or switch to Full file.';
+  params.filterByFilePath(file.path);
+  params.reportError(null);
+  params.setNotice(notice);
+  const activeScope = getScope();
+  if (!activeScope) return;
+  try {
+    const first = await readFirstFileSymbol(file.path, activeScope);
+    if (!isCurrent() || getScope()?.snapshotId !== activeScope.snapshotId)
+      return;
+    if (first) {
+      params.selectSymbol(first, activeScope);
+      params.setNotice(notice);
+    } else {
+      params.openDirectFile(file.path, activeScope);
+    }
+  } catch {
+    if (isCurrent() && getScope()?.snapshotId === activeScope.snapshotId) {
+      params.openDirectFile(file.path, activeScope);
+    }
+  }
+}
+
 export async function loadScopedDeclaration(params: {
   scope: Scope;
   symbolId: string;
@@ -40,6 +108,7 @@ export async function loadScopedDeclaration(params: {
   currentSession: SessionProjection | null;
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
+  depth?: 1 | 2;
   isCurrent: () => boolean;
   reportError: (message: string | null) => void;
   onCommit: (data: DeclarationCommit) => void;
@@ -60,6 +129,7 @@ export async function loadScopedDeclaration(params: {
       scope,
       params.relationKinds,
       params.direction,
+      params.depth ?? 2,
     );
     if (!isCurrent()) return false;
     const root = projection.graph.symbols.find(
@@ -138,6 +208,7 @@ export async function restoreNavigationEntry(params: {
           scope,
           entry.relationKinds,
           entry.direction,
+          entry.depth ?? 2,
         )
       : null;
     if (!isCurrent()) return;
@@ -167,7 +238,8 @@ export async function restoreNavigationEntry(params: {
     const id = entry.selectedEvidenceId;
     if (
       id &&
-      (root?.declarationEvidenceId === id ||
+      (entry.evidenceScopedToSnapshot ||
+        root?.declarationEvidenceId === id ||
         projection?.graph.evidenceRefs.some((item) => item.id === id) ||
         projection?.unknowns.items.some((item) => item.evidenceId === id))
     ) {

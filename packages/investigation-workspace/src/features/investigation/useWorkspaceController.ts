@@ -1,15 +1,19 @@
 import { useRef } from 'react';
+import { useI18n } from '../shared/i18n/index.tsx';
+import { buildWorkspaceModels } from './build-workspace-models.ts';
 import {
   loadScopedDeclaration,
+  openAnalyzedFile,
   restoreNavigationEntry,
 } from './navigation-restore.ts';
-import { projectScope } from './scoped-api.ts';
+import { hasProjectionEvidence, projectScope } from './scoped-api.ts';
 import type {
   CodeSymbol,
   FilePage,
   FollowContextProjection,
   Scope,
   SearchItem,
+  SessionProjection,
 } from './types.ts';
 import { useExplorerData } from './useExplorerData.ts';
 import { useAiNotes } from './useAiNotes.ts';
@@ -22,6 +26,7 @@ import {
 import { useWorkspaceSession } from './useWorkspaceSession.ts';
 
 export function useWorkspaceController() {
+  const { m } = useI18n();
   const scopeRef = useRef<Scope | null>(null);
   const contextGeneration = useRef(0);
   const navigationRestoreGeneration = useRef(0);
@@ -31,6 +36,7 @@ export function useWorkspaceController() {
   const history = useWorkspaceHistory(restoreNavigation);
   const explorerRef = useRef<ReturnType<typeof useExplorerData> | null>(null);
   const projRef = useRef<ReturnType<typeof useProjectionState> | null>(null);
+  const aiEnabledRef = useRef(false);
 
   function resetNavigation(entry: NavigationEntry | null) {
     ++navigationRestoreGeneration.current;
@@ -50,6 +56,7 @@ export function useWorkspaceController() {
     getFilterDefaults: () => ({
       relationKinds: projRef.current?.relationKinds ?? ['calls'],
       direction: projRef.current?.direction ?? 'both',
+      depth: projRef.current?.depth ?? 2,
     }),
     onResetProject: (clearCatalog) => {
       projRef.current?.clearSelection();
@@ -64,6 +71,19 @@ export function useWorkspaceController() {
     },
     onResetHistory: resetNavigation,
     onPushHistory: pushNavigation,
+    onDeepLinkSymbol: async (scope, session, symbolId, view) => {
+      const gen = ++selectionGeneration.current;
+      const safeView =
+        view === 'notes' && !aiEnabledRef.current ? 'source' : view;
+      const ok = await openScopedDeclaration(scope, symbolId, gen, () => {}, {
+        sessionOverride: session,
+        view: safeView,
+        replaceHistory: true,
+      });
+      if (!ok && gen === selectionGeneration.current) {
+        ws.setWorkspaceNotice(m.comprehension.deepLinkMissingNotice);
+      }
+    },
   });
 
   const explorer = useExplorerData({
@@ -90,21 +110,30 @@ export function useWorkspaceController() {
     relationKinds: proj.relationKinds,
     direction: proj.direction,
   });
+  aiEnabledRef.current = aiNotes.aiStatus.enabled;
 
   function openScopedDeclaration(
     scope: Scope,
     symbolId: string,
     generation: number,
     reportError: (message: string | null) => void,
+    options?: {
+      sessionOverride?: SessionProjection;
+      view?: NavigationEntry['view'];
+      replaceHistory?: boolean;
+    },
   ): Promise<boolean> {
     const contextAtStart = contextGeneration.current;
+    const activeProj = projRef.current;
+    const targetView = options?.view ?? 'source';
     return loadScopedDeclaration({
       scope,
       symbolId,
       currentScope: scopeRef.current,
-      currentSession: ws.session,
-      relationKinds: proj.relationKinds,
-      direction: proj.direction,
+      currentSession: options?.sessionOverride ?? ws.session,
+      relationKinds: activeProj?.relationKinds ?? ['calls'],
+      direction: activeProj?.direction ?? 'both',
+      depth: activeProj?.depth ?? 2,
       isCurrent: () =>
         generation === selectionGeneration.current &&
         contextAtStart === contextGeneration.current,
@@ -117,26 +146,33 @@ export function useWorkspaceController() {
         projection,
         declaration,
       }) => {
+        const currentProj = projRef.current;
+        if (!currentProj) return;
         if (changesProject) {
           ws.resetProject(nextScope.projectId);
           scopeRef.current = nextScope;
           ws.setSession(destination);
         } else {
-          proj.clearSelection();
+          currentProj.clearSelection();
         }
-        proj.setSelected(root);
-        proj.setGraph(projection);
-        proj.setEvidence(declaration);
-        proj.requestedEvidenceId.current = root.declarationEvidenceId;
-        pushNavigation({
+        currentProj.setSelectedFilePath(null);
+        currentProj.setSelected(root);
+        currentProj.setActiveView(targetView);
+        currentProj.setGraph(projection);
+        currentProj.setEvidence(declaration);
+        currentProj.requestedEvidenceId.current = root.declarationEvidenceId;
+        const entry: NavigationEntry = {
           ...nextScope,
           root,
-          relationKinds: proj.relationKinds,
-          direction: proj.direction,
+          relationKinds: currentProj.relationKinds,
+          direction: currentProj.direction,
+          depth: currentProj.depth,
           selectedRelationId: null,
           selectedEvidenceId: root.declarationEvidenceId,
-          view: 'source',
-        });
+          view: targetView,
+        };
+        if (options?.replaceHistory) resetNavigation(entry);
+        else pushNavigation(entry);
       },
     });
   }
@@ -149,6 +185,7 @@ export function useWorkspaceController() {
   ) {
     ws.reportWorkspaceError(null);
     ws.setWorkspaceNotice(null);
+    proj.setSelectedFilePath(null);
     proj.setSelected(symbol);
     proj.clearContextSearch();
     proj.setActiveView('source');
@@ -157,6 +194,7 @@ export function useWorkspaceController() {
       root: symbol,
       relationKinds: proj.relationKinds,
       direction: proj.direction,
+      depth: proj.depth,
       selectedRelationId: null,
       selectedEvidenceId: symbol.declarationEvidenceId,
       view: 'source',
@@ -206,47 +244,24 @@ export function useWorkspaceController() {
 
   async function chooseFile(file: FilePage['items'][number]) {
     const generation = ++selectionGeneration.current;
-    ws.setWorkspaceNotice(null);
-    if (file.status !== 'analyzed') {
-      ws.reportWorkspaceError(
-        file.analysisReason
-          ? `${file.status}: ${file.analysisReason}`
-          : `This file is ${file.status}; no source excerpt is available.`,
-      );
-      return;
-    }
-    const isReady = (id: string) =>
-      ws.projects?.items.some(
-        (item) => item.id === id && item.status === 'ready' && item.snapshotId,
-      ) ?? false;
-    const activeProjectId = scopeRef.current?.projectId;
-    const contextId =
-      activeProjectId &&
-      file.projectIds.includes(activeProjectId) &&
-      isReady(activeProjectId)
-        ? activeProjectId
-        : file.projectIds.find(isReady);
-    if (!contextId) {
-      ws.reportWorkspaceError(
-        'No ready project context contains this analyzed file.',
-      );
-      return;
-    }
-    if (contextId !== scopeRef.current?.projectId) {
-      const scope = await ws.selectProject(contextId);
-      if (!scope || generation !== selectionGeneration.current) return;
-      const context = ws.projects?.items.find((item) => item.id === contextId);
-      if (
-        scope.projectId !== contextId ||
-        scope.snapshotId !== context?.snapshotId
-      )
-        return;
-    }
-    explorer.filterByFilePath(file.path);
-    ws.reportWorkspaceError(null);
-    ws.setWorkspaceNotice(
-      'Full-file source is not available; matching declarations are shown from verified snapshot evidence.',
-    );
+    await openAnalyzedFile({
+      file,
+      projects: ws.projects,
+      getScope: () => scopeRef.current,
+      isCurrent: () => generation === selectionGeneration.current,
+      selectProject: async (id) => (await ws.selectProject(id))?.scope ?? null,
+      filterByFilePath: explorer.filterByFilePath,
+      selectSymbol: (sym, scope) =>
+        selectInActiveScope(sym, scope, generation, false),
+      openDirectFile: (filePath) => {
+        proj.clearSelection();
+        proj.setSelectedFilePath(filePath);
+        proj.setActiveView('source');
+        ws.setWorkspaceNotice(null);
+      },
+      setNotice: ws.setWorkspaceNotice,
+      reportError: ws.reportWorkspaceError,
+    });
   }
 
   function followSymbol(symbol: CodeSymbol) {
@@ -263,7 +278,7 @@ export function useWorkspaceController() {
 
   async function chooseEvidence(
     id: string,
-    trigger: HTMLButtonElement,
+    trigger: HTMLElement | null,
     relationId: string | null = null,
     verifiedFromPath = false,
   ) {
@@ -271,9 +286,7 @@ export function useWorkspaceController() {
     if (
       !scope ||
       (!verifiedFromPath &&
-        !proj.graph?.graph.evidenceRefs.some((item) => item.id === id) &&
-        !proj.graph?.unknowns.items.some((item) => item.evidenceId === id) &&
-        proj.selected?.declarationEvidenceId !== id)
+        !hasProjectionEvidence(id, proj.graph, proj.selected))
     ) {
       ws.reportWorkspaceError(
         'Evidence selection is not present in the current validated projection.',
@@ -287,8 +300,10 @@ export function useWorkspaceController() {
       root: proj.selected,
       relationKinds: proj.relationKinds,
       direction: proj.direction,
+      depth: proj.depth,
       selectedRelationId: relationId,
       selectedEvidenceId: id,
+      evidenceScopedToSnapshot: verifiedFromPath,
       view: proj.activeView,
     });
     await proj.loadEvidence(id, scope, relationId);
@@ -316,11 +331,13 @@ export function useWorkspaceController() {
   function changeFilters(
     kinds: ('calls' | 'references')[],
     newDirection = proj.direction,
+    newDepth: 1 | 2 = proj.depth,
   ) {
     if (!kinds.length) return;
     ++selectionGeneration.current;
     proj.setRelationKinds(kinds);
     proj.setDirection(newDirection);
+    proj.setDepth(newDepth);
     const scope = scopeRef.current;
     const root = proj.selected;
     if (!scope || !root) return;
@@ -333,13 +350,32 @@ export function useWorkspaceController() {
       root,
       relationKinds: kinds,
       direction: newDirection,
+      depth: newDepth,
       selectedRelationId: null,
       selectedEvidenceId: keepDeclaration ? root.declarationEvidenceId : null,
       view: targetView,
     });
     void proj.loadGraph(root, scope, kinds, newDirection, {
       preserveDeclarationEvidence: true,
+      depth: newDepth,
     });
+  }
+
+  function showProjectMap() {
+    ++selectionGeneration.current;
+    proj.clearSelection();
+    if (scopeRef.current) {
+      pushNavigation({
+        ...scopeRef.current,
+        root: null,
+        relationKinds: proj.relationKinds,
+        direction: proj.direction,
+        depth: proj.depth,
+        selectedRelationId: null,
+        selectedEvidenceId: null,
+        view: 'source',
+      });
+    }
   }
 
   async function restoreNavigation(entry: NavigationEntry, accept: () => void) {
@@ -366,8 +402,13 @@ export function useWorkspaceController() {
         }
         proj.setRelationKinds(entry.relationKinds);
         proj.setDirection(entry.direction);
+        proj.setDepth(entry.depth ?? 2);
         proj.setSelected(root);
-        proj.setActiveView(entry.view);
+        proj.setActiveView(
+          entry.view === 'notes' && !aiEnabledRef.current
+            ? 'source'
+            : entry.view,
+        );
         proj.setGraph(projection);
         accept();
       },
@@ -377,100 +418,25 @@ export function useWorkspaceController() {
     });
   }
 
-  return {
+  return buildWorkspaceModels({
+    ws,
+    explorer,
+    proj,
+    aiNotes,
     history,
     inspector,
-    workspace: ws.workspace,
-    sessionExpired: ws.sessionExpired,
-    explorerModel: {
-      repositories: ws.repositories,
-      selectedRepositoryId: ws.selectedRepositoryId,
-      selectedSymbolId: proj.selected?.id ?? null,
-      workspace: ws.workspace,
-      projects: ws.projects,
-      selectedProjectId: ws.selectedProjectId,
-      searchMode: explorer.searchMode,
-      searchQuery: explorer.searchQuery,
-      searchEnabled: Boolean(ws.workspace && ws.session),
-      search: explorer.search,
-      searchLoading: explorer.searchLoading,
-      searchError: explorer.searchError,
-      files: explorer.files,
-      filesLoading: explorer.filesLoading,
-      filesError: explorer.filesError?.message ?? null,
-      notice: ws.workspaceNotice,
-      error: ws.workspaceError,
-      errorRetryable: ws.workspaceRetryable,
-      onRepositoryChange: (id: string) => void ws.chooseRepository(id),
-      onProjectChange: (id: string) => {
-        ++selectionGeneration.current;
-        void ws.selectProject(id);
-      },
-      onSearchQueryChange: explorer.updateSearchQuery,
-      onSearchModeChange: explorer.updateSearchMode,
-      onRetrySearch: explorer.retrySearch,
-      onSearchPage: explorer.chooseSearchPage,
-      onChooseSymbol: (item: SearchItem) => void chooseSymbol(item),
-      onRetryFiles: explorer.retryFiles,
-      onFilesPage: (offset: number) => void explorer.chooseFilesPage(offset),
-      onChooseFile: (file: FilePage['items'][number]) => void chooseFile(file),
-      onRetryWorkspace: () => void ws.retryWorkspace(),
+    scope: scopeRef.current,
+    onProjectChange: (id) => {
+      ++selectionGeneration.current;
+      void ws.selectProject(id);
     },
-    mainModel: {
-      scope: scopeRef.current,
-      selected: proj.selected,
-      evidence: proj.evidence,
-      evidenceLoading: proj.evidenceLoading,
-      evidenceError: proj.evidenceError,
-      graph: proj.graph,
-      graphLoading: proj.graphLoading,
-      graphError: proj.graphError,
-      session: ws.session,
-      activeView: proj.activeView,
-      relationKinds: proj.relationKinds,
-      direction: proj.direction,
-      selectedRelationId: proj.selectedRelationId,
-      contextCandidates: proj.contextCandidates,
-      contextSearchLoading: proj.contextSearchLoading,
-      contextSearchMessage: proj.contextSearchMessage,
-      onViewChange: proj.chooseView,
-      onRelationKindsChange: (value: ('calls' | 'references')[]) =>
-        changeFilters(value),
-      onDirectionChange: (value: 'outgoing' | 'incoming' | 'both') =>
-        changeFilters(proj.relationKinds, value),
-      onSelectEvidence: (
-        id: string,
-        trigger: HTMLButtonElement,
-        relationId?: string,
-        verifiedFromPath?: boolean,
-      ) =>
-        void chooseEvidence(
-          id,
-          trigger,
-          relationId ?? null,
-          Boolean(verifiedFromPath),
-        ),
-      onFollowSymbol: followSymbol,
-      onRetryGraph: proj.retryGraph,
-      onRetryEvidence: proj.readDeclarationEvidence,
-      onFindContexts: () => void proj.findMatchingContexts(),
-      onChooseContext: (
-        candidate: FollowContextProjection['candidates'][number],
-      ) => void chooseContextCandidate(candidate),
-      ai: {
-        ...aiNotes,
-        onExplainPath: (target: CodeSymbol, depth: number) => {
-          proj.chooseView('notes');
-          aiNotes.onExplainPath(target, depth);
-        },
-      },
-    },
-    inspectorModel: {
-      item: proj.evidence,
-      evidenceRole: proj.evidenceRole,
-      loading: proj.evidenceLoading,
-      error: proj.evidenceError,
-      onRetry: proj.retryEvidence,
-    },
-  };
+    onChooseSymbol: (item) => void chooseSymbol(item),
+    onChooseFile: (file) => void chooseFile(file),
+    onChangeFilters: changeFilters,
+    onShowProjectMap: showProjectMap,
+    onChooseEvidence: (id, trigger, relationId, verifiedFromPath) =>
+      void chooseEvidence(id, trigger, relationId, verifiedFromPath),
+    onFollowSymbol: followSymbol,
+    onChooseContext: (candidate) => void chooseContextCandidate(candidate),
+  });
 }

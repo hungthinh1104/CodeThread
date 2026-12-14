@@ -1,0 +1,135 @@
+import type { CodeSymbol, GraphProjection } from './types.ts';
+
+export type Point = { x: number; y: number };
+
+export const NODE_WIDTH = 180;
+export const NODE_HEIGHT = 56;
+const COL_GAP = 72;
+const ROW_GAP = 22;
+const PAD_X = 20;
+const HEADER_HEIGHT = 34;
+
+export function truncateLabel(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+export function computeLayeredLayout(
+  graph: GraphProjection['graph'],
+  rootSymbolId: string | null | undefined,
+) {
+  const symbols = graph.symbols;
+  const symbolIds = new Set(symbols.map((sym) => sym.id));
+  const exactEdges = graph.relations.filter(
+    (rel) =>
+      rel.resolution.status === 'exact' &&
+      rel.resolution.targetId !== null &&
+      symbolIds.has(rel.sourceSymbolId) &&
+      symbolIds.has(rel.resolution.targetId),
+  );
+
+  const layerById = new Map<string, number>();
+  if (rootSymbolId && symbolIds.has(rootSymbolId)) {
+    layerById.set(rootSymbolId, 0);
+    const outAdj = new Map<string, string[]>();
+    const inAdj = new Map<string, string[]>();
+    for (const rel of exactEdges) {
+      const targetId = rel.resolution.targetId!;
+      if (rel.sourceSymbolId === targetId) continue;
+      const out = outAdj.get(rel.sourceSymbolId) ?? [];
+      out.push(targetId);
+      outAdj.set(rel.sourceSymbolId, out);
+      const inc = inAdj.get(targetId) ?? [];
+      inc.push(rel.sourceSymbolId);
+      inAdj.set(targetId, inc);
+    }
+    for (const next of outAdj.get(rootSymbolId) ?? []) {
+      if (!layerById.has(next)) layerById.set(next, 1);
+    }
+    for (const prev of inAdj.get(rootSymbolId) ?? []) {
+      if (!layerById.has(prev)) layerById.set(prev, -1);
+    }
+    for (const next of outAdj.get(rootSymbolId) ?? []) {
+      for (const hop2 of outAdj.get(next) ?? []) {
+        if (!layerById.has(hop2)) layerById.set(hop2, 2);
+      }
+      for (const coCaller of inAdj.get(next) ?? []) {
+        if (!layerById.has(coCaller)) layerById.set(coCaller, -2);
+      }
+    }
+    for (const prev of inAdj.get(rootSymbolId) ?? []) {
+      for (const hop2 of inAdj.get(prev) ?? []) {
+        if (!layerById.has(hop2)) layerById.set(hop2, -2);
+      }
+      for (const sibling of outAdj.get(prev) ?? []) {
+        if (!layerById.has(sibling)) layerById.set(sibling, 2);
+      }
+    }
+  }
+
+  for (const sym of symbols) {
+    if (!layerById.has(sym.id)) layerById.set(sym.id, 2);
+  }
+
+  const columnsMap = new Map<number, CodeSymbol[]>();
+  for (const sym of symbols) {
+    const layer = layerById.get(sym.id) ?? 0;
+    const list = columnsMap.get(layer) ?? [];
+    list.push(sym);
+    columnsMap.set(layer, list);
+  }
+
+  const sortedLayers = [...columnsMap.keys()].sort((a, b) => a - b);
+  const maxRows = Math.max(
+    1,
+    ...sortedLayers.map((layer) => columnsMap.get(layer)!.length),
+  );
+  const contentHeight = maxRows * NODE_HEIGHT + (maxRows - 1) * ROW_GAP;
+  const positions = new Map<string, Point>();
+  const columns: { layer: number; x: number }[] = [];
+
+  sortedLayers.forEach((layer, colIndex) => {
+    const colSymbols = columnsMap.get(layer)!;
+    const x = PAD_X + colIndex * (NODE_WIDTH + COL_GAP);
+    columns.push({ layer, x });
+    const startY = HEADER_HEIGHT + 8;
+    colSymbols.forEach((sym, rowIndex) => {
+      positions.set(sym.id, {
+        x,
+        y: startY + rowIndex * (NODE_HEIGHT + ROW_GAP),
+      });
+    });
+  });
+
+  const width = Math.max(
+    520,
+    PAD_X * 2 +
+      sortedLayers.length * NODE_WIDTH +
+      Math.max(0, sortedLayers.length - 1) * COL_GAP +
+      24,
+  );
+  const height = HEADER_HEIGHT + contentHeight + 24;
+  return { columns, positions, visibleRelations: exactEdges, width, height };
+}
+
+export function edgePath(source: Point, target: Point): string {
+  if (source.x === target.x && source.y === target.y) {
+    const right = source.x + NODE_WIDTH;
+    return `M ${right} ${source.y + 14} C ${right + 38} ${source.y - 6}, ${right + 38} ${source.y + 62}, ${right} ${source.y + 42}`;
+  }
+  if (source.x === target.x) {
+    const below = target.y > source.y;
+    const x = source.x + NODE_WIDTH / 2;
+    const startY = source.y + (below ? NODE_HEIGHT : 0);
+    const endY = target.y + (below ? 0 : NODE_HEIGHT);
+    const bow = below ? 26 : -26;
+    const midY = (startY + endY) / 2;
+    return `M ${x} ${startY} Q ${x + bow} ${midY}, ${x} ${endY}`;
+  }
+  const toRight = source.x < target.x;
+  const startX = source.x + (toRight ? NODE_WIDTH : 0);
+  const endX = target.x + (toRight ? 0 : NODE_WIDTH);
+  const startY = source.y + NODE_HEIGHT / 2;
+  const endY = target.y + NODE_HEIGHT / 2;
+  const middleX = (startX + endX) / 2;
+  return `M ${startX} ${startY} C ${middleX} ${startY}, ${middleX} ${endY}, ${endX} ${endY}`;
+}

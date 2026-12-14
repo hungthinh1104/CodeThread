@@ -251,7 +251,7 @@ async function verifyDatabase(db: ReturnType<typeof connect>) {
   const [allRepos, allJobs, allSources] = await Promise.all([
     db`SELECT id,local_locator,desired_generation,active_job_id
       FROM codethread.repository ORDER BY id`,
-    db`SELECT id,repository_id,generation,state,attempt,git_commit_oid,activation_result,error_code
+    db`SELECT id,repository_id,generation,state,attempt,path_prefixes,git_commit_oid,activation_result,error_code
       FROM codethread.scan_job ORDER BY id`,
     db`SELECT sha256,byte_length FROM codethread.source_object ORDER BY sha256`,
   ]);

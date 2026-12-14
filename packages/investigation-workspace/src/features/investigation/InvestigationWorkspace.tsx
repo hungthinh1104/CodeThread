@@ -1,23 +1,29 @@
 'use client';
 
+import { useState } from 'react';
 import { AppHeader, AppStatusBar } from '../shared/AppChrome.tsx';
+import { useI18n } from '../shared/i18n/index.tsx';
 import { EvidenceInspector } from './EvidenceInspector.tsx';
 import { ExplorerRegion } from './ExplorerRegion.tsx';
 import { MainRegion } from './MainRegion.tsx';
+import { QuickJumpDialog } from './QuickJumpDialog.tsx';
 import { useWorkbenchLayout } from './useWorkbenchLayout.ts';
 import { useWorkspaceController } from './useWorkspaceController.ts';
+import { useWorkspaceShortcuts } from './useWorkspaceShortcuts.ts';
 
-function formatExpiry(expiresAt: string): string {
+function formatExpiry(expiresAt: string, locale: 'en' | 'vi'): string {
   const date = new Date(expiresAt);
   if (Number.isNaN(date.getTime())) return expiresAt;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : undefined, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    ...(locale === 'vi' ? { hour12: false } : {}),
   }).format(date);
 }
 
 export function InvestigationWorkspace() {
+  const { locale, m, format } = useI18n();
   const {
     history,
     inspector,
@@ -28,18 +34,39 @@ export function InvestigationWorkspace() {
     inspectorModel,
   } = useWorkspaceController();
   const layout = useWorkbenchLayout();
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+
+  useWorkspaceShortcuts({
+    enabled: Boolean(workspace && explorerModel.projects),
+    quickJumpOpen,
+    inspectorModal: inspector.inspectorModal,
+    aiEnabled: mainModel.ai.aiStatus.enabled,
+    canBack: history.canBack,
+    canForward: history.canForward,
+    onToggleQuickJump: () => setQuickJumpOpen((prev) => !prev),
+    onMoveHistory: history.move,
+    onSelectView: mainModel.onViewChange,
+    onToggleExplorer: layout.toggleExplorer,
+    onToggleInspector: layout.toggleInspector,
+  });
 
   const activeRepo = explorerModel.repositories.find(
     (item) => item.id === explorerModel.selectedRepositoryId,
   );
   const handleSelectEvidence = (
     id: string,
-    trigger: HTMLButtonElement,
+    trigger: HTMLElement | null,
     relationId?: string,
     verifiedFromPath?: boolean,
   ) => {
     layout.expandInspector();
     mainModel.onSelectEvidence(id, trigger, relationId, verifiedFromPath);
+  };
+
+  const modalOpen = inspector.inspectorModal || quickJumpOpen;
+  const handleFilterModule = (directory: string) => {
+    layout.expandExplorer();
+    mainModel.onFilterModule(directory);
   };
 
   return (
@@ -48,7 +75,7 @@ export function InvestigationWorkspace() {
         screen="investigate"
         title="Investigation Workspace"
         activeScanId={workspace?.scanId ?? null}
-        inert={inspector.inspectorModal}
+        inert={modalOpen}
         context={
           workspace && activeRepo ? (
             <>
@@ -60,31 +87,43 @@ export function InvestigationWorkspace() {
         }
         actions={
           <>
-            <nav
-              className="history-controls"
-              aria-label="Investigation history"
-            >
+            {workspace && explorerModel.projects ? (
+              <button
+                id="quick-jump-trigger"
+                type="button"
+                className="btn-subtle quick-jump-trigger"
+                onClick={() => setQuickJumpOpen(true)}
+                title={`${m.comprehension.quickJumpHeading} (Ctrl+K)`}
+              >
+                <span>{m.comprehension.quickJumpBtn}</span>
+                <kbd className="kbd-hint">Ctrl+K</kbd>
+              </button>
+            ) : null}
+            <nav className="history-controls" aria-label={m.nav.historyLabel}>
               <button
                 type="button"
                 onClick={() => history.move(-1)}
                 disabled={!history.canBack}
-                title="Back to previous step"
+                title={m.nav.backTitle}
               >
-                Back
+                {m.nav.back}
               </button>
               <button
                 type="button"
                 onClick={() => history.move(1)}
                 disabled={!history.canForward}
-                title="Forward to next step"
+                title={m.nav.forwardTitle}
               >
-                Forward
+                {m.nav.forward}
               </button>
               {history.total > 1 ? (
                 <span
                   className="history-position"
                   aria-live="polite"
-                  aria-label={`History step ${history.step} of ${history.total}`}
+                  aria-label={format(m.nav.historyStepLabel, {
+                    step: history.step,
+                    total: history.total,
+                  })}
                 >
                   {history.step}/{history.total}
                 </span>
@@ -100,14 +139,14 @@ export function InvestigationWorkspace() {
               aria-haspopup="dialog"
               onClick={(event) => inspector.openInspector(event.currentTarget)}
             >
-              Evidence
+              {m.nav.evidence}
             </button>
           </>
         }
       />
       <div className="workspace-grid">
         <ExplorerRegion
-          inert={inspector.inspectorModal}
+          inert={modalOpen}
           compact={inspector.compactViewport}
           collapsed={!inspector.compactViewport && layout.explorerCollapsed}
           width={layout.explorerWidth}
@@ -120,9 +159,13 @@ export function InvestigationWorkspace() {
           model={explorerModel}
         />
         <MainRegion
-          inert={inspector.inspectorModal}
+          inert={modalOpen}
           headingRef={inspector.workspaceHeadingRef}
-          model={{ ...mainModel, onSelectEvidence: handleSelectEvidence }}
+          model={{
+            ...mainModel,
+            onSelectEvidence: handleSelectEvidence,
+            onFilterModule: handleFilterModule,
+          }}
         />
         <EvidenceInspector
           item={inspectorModel.item}
@@ -156,8 +199,10 @@ export function InvestigationWorkspace() {
         />
       </div>
       <AppStatusBar
-        summary="Pinned snapshot · static evidence"
-        inert={inspector.inspectorModal}
+        summary={
+          workspace ? m.comprehension.shortcutsHint : m.status.pinnedStatic
+        }
+        inert={modalOpen}
         leftExtra={
           !inspector.compactViewport && layout.isCustomized ? (
             <button
@@ -165,7 +210,7 @@ export function InvestigationWorkspace() {
               type="button"
               onClick={layout.resetLayout}
             >
-              Reset layout
+              {m.status.resetLayout}
             </button>
           ) : null
         }
@@ -176,13 +221,23 @@ export function InvestigationWorkspace() {
               role={sessionExpired ? 'status' : undefined}
             >
               {sessionExpired
-                ? 'Session expired — reselect a repository.'
-                : `Expires ${formatExpiry(workspace.expiresAt)}`}
+                ? m.status.sessionExpired
+                : format(m.status.expiresAt, {
+                    time: formatExpiry(workspace.expiresAt, locale),
+                  })}
             </span>
           ) : null
         }
         theme={layout.theme}
         onThemeChange={layout.setTheme}
+      />
+      <QuickJumpDialog
+        open={quickJumpOpen}
+        workspace={workspace}
+        projects={explorerModel.projects}
+        scope={mainModel.scope}
+        onClose={() => setQuickJumpOpen(false)}
+        onChooseSymbol={explorerModel.onChooseSymbol}
       />
     </div>
   );

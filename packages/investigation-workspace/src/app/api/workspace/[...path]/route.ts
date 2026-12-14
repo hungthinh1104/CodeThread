@@ -8,6 +8,10 @@ import {
 } from '../../../../server/http.ts';
 import {
   queryBackendProjectPaths,
+  queryBackendProjectTestTrace,
+  queryBackendProjectTests,
+  queryBackendSymbolTests,
+  readBackendProjectFileContent,
   synthesizeBackendProjectAi,
 } from '../../../../server/backend-client.ts';
 import {
@@ -60,7 +64,10 @@ export async function POST(
         'INVALID_REQUEST',
         'A valid workspace scan identity is required.',
       );
-    const payload = await parseRequestJson(request);
+    const payload = await parseRequestJson(
+      request,
+      path[0] === 'ai' ? 4 * 1024 : undefined,
+    );
     const sessionId = sessionIdFromCookie(request, scan.data);
     if (path[0] === 'meta') {
       if (!z.strictObject({}).safeParse(payload).success)
@@ -77,9 +84,31 @@ export async function POST(
       assertWorkspaceSession(sessionId, scan.data);
       return jsonResponse(await queryBackendProjectPaths(scan.data, payload));
     }
+    if (path[0] === 'tests') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(await queryBackendProjectTests(scan.data, payload));
+    }
+    if (path[0] === 'test-trace') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(
+        await queryBackendProjectTestTrace(scan.data, payload),
+      );
+    }
+    if (path[0] === 'symbol-tests') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(await queryBackendSymbolTests(scan.data, payload));
+    }
+    if (path[0] === 'file-content') {
+      assertWorkspaceSession(sessionId, scan.data);
+      return jsonResponse(
+        await readBackendProjectFileContent(scan.data, payload),
+      );
+    }
     if (path[0] === 'ai') {
       assertWorkspaceSession(sessionId, scan.data);
-      return jsonResponse(await synthesizeBackendProjectAi(scan.data, payload));
+      return jsonResponse(
+        await synthesizeBackendProjectAi(scan.data, payload, request.signal),
+      );
     }
     return jsonResponse(
       await forwardViewerOperation(sessionId, scan.data, path[0]!, payload),

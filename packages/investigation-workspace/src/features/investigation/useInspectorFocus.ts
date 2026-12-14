@@ -14,12 +14,12 @@ export function useInspectorFocus() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const inspectorTriggerRef = useRef<HTMLButtonElement>(null);
-  const inspectorOpenerRef = useRef<HTMLButtonElement>(null);
+  const inspectorOpenerRef = useRef<HTMLElement | null>(null);
   const inspectorCloseRef = useRef<HTMLButtonElement>(null);
   const pendingInspectorFocusRestoreRef = useRef(false);
 
-  const openInspector = useCallback((trigger: HTMLButtonElement) => {
-    inspectorOpenerRef.current = trigger;
+  const openInspector = useCallback((trigger: HTMLElement | null) => {
+    inspectorOpenerRef.current = trigger ?? inspectorTriggerRef.current;
     pendingInspectorFocusRestoreRef.current = false;
     setInspectorOpen(true);
   }, []);
@@ -35,7 +35,7 @@ export function useInspectorFocus() {
   }, []);
 
   const revealInspector = useCallback(
-    (trigger: HTMLButtonElement) => {
+    (trigger: HTMLElement | null) => {
       if (compactViewport) {
         openInspector(trigger);
         return;

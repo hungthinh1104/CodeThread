@@ -37,7 +37,6 @@ export function materializePinnedInput(
 function relatedConfigurations(
   entry: PinnedEntry,
   bytes: Uint8Array,
-  entries: ReadonlyMap<string, PinnedEntry>,
 ): string[] {
   let text: string;
   try {
@@ -77,11 +76,7 @@ function relatedConfigurations(
         posix.join(posix.dirname(entry.path), value),
       );
       const candidate = path.endsWith('.json') ? path : path + '.json';
-      if (
-        candidate.endsWith('.json') &&
-        isSnapshotPath(candidate) &&
-        entries.has(candidate)
-      )
+      if (candidate.endsWith('.json') && isSnapshotPath(candidate))
         related.push(candidate);
     }
   if (Array.isArray(raw.references))
@@ -100,27 +95,59 @@ function relatedConfigurations(
       const candidate = path.endsWith('.json')
         ? path
         : posix.join(path, 'tsconfig.json');
-      if (
-        candidate.endsWith('.json') &&
-        isSnapshotPath(candidate) &&
-        entries.has(candidate)
-      )
+      if (candidate.endsWith('.json') && isSnapshotPath(candidate))
         related.push(candidate);
     }
   return related;
 }
 
+function activeSourceDirectories(sourcePaths: readonly string[]): Set<string> {
+  const dirs = new Set<string>(['']);
+  for (const filePath of sourcePaths) {
+    let dir = posix.dirname(filePath);
+    while (dir && dir !== '.' && !dirs.has(dir)) {
+      dirs.add(dir);
+      dir = posix.dirname(dir);
+    }
+  }
+  return dirs;
+}
+
+const METADATA_PATTERN =
+  /(?:^|\/)(?:tsconfig(?:\.[^/]*)?\.json|package\.json|pnpm-workspace\.yaml)$/;
+const METADATA_PRUNE_THRESHOLD = 256;
+
 /** Acquire only compiler/workspace metadata and its pinned relative configuration closure. */
 export async function acquireRepositoryMetadata(
   entries: ReadonlyMap<string, PinnedEntry>,
   reader: GitObjectReader,
+  sourcePaths?: readonly string[],
+  options: {
+    pruneToActiveDirs?: boolean;
+    resolveEntry?: (path: string) => Promise<PinnedEntry | undefined>;
+  } = {},
 ): Promise<readonly PinnedInput[]> {
+  const knownEntries = new Map<string, PinnedEntry>(entries);
+  const allMetadata = [...knownEntries.keys()].filter((path) =>
+    METADATA_PATTERN.test(path),
+  );
+  const shouldPrune =
+    sourcePaths !== undefined &&
+    (options.pruneToActiveDirs === true ||
+      allMetadata.length > METADATA_PRUNE_THRESHOLD);
+  const activeDirs = shouldPrune
+    ? activeSourceDirectories(sourcePaths)
+    : undefined;
   const requested = new Set(
-    [...entries.keys()].filter((path) =>
-      /(?:^|\/)(?:tsconfig(?:\.[^/]*)?\.json|package\.json|pnpm-workspace\.yaml)$/.test(
-        path,
-      ),
-    ),
+    allMetadata.filter((path) => {
+      if (!activeDirs) return true;
+      const dir = posix.dirname(path);
+      return (
+        dir === '.' ||
+        activeDirs.has(dir) ||
+        posix.basename(path) === 'pnpm-workspace.yaml'
+      );
+    }),
   );
   const collected = new Map<string, PinnedInput>();
   let totalBytes = 0;
@@ -134,12 +161,12 @@ export async function acquireRepositoryMetadata(
       .filter((path) => !collected.has(path))
       .sort(compareGitPaths);
     const batch = await reader.readObjects(
-      pending.map((path) => entries.get(path)!.oid),
+      pending.map((path) => knownEntries.get(path)!.oid),
       'blob',
       1024 * 1024,
     );
     for (const path of pending) {
-      const entry = entries.get(path)!,
+      const entry = knownEntries.get(path)!,
         bytes = batch.get(entry.oid)!.bytes;
       totalBytes += bytes.length;
       if (totalBytes > PROJECT_LIMITS.maxMetadataBytes)
@@ -149,8 +176,14 @@ export async function acquireRepositoryMetadata(
         );
       collected.set(path, materializePinnedInput(entry, bytes));
       if (path.endsWith('.json') && posix.basename(path) !== 'package.json')
-        for (const related of relatedConfigurations(entry, bytes, entries))
-          requested.add(related);
+        for (const related of relatedConfigurations(entry, bytes)) {
+          let target = knownEntries.get(related);
+          if (!target && options.resolveEntry) {
+            target = await options.resolveEntry(related);
+            if (target) knownEntries.set(related, target);
+          }
+          if (target) requested.add(related);
+        }
     }
   }
   return Object.freeze(

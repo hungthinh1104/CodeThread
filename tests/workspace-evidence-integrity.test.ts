@@ -246,12 +246,12 @@ describe('Investigation Workspace evidence integrity', () => {
         .click();
       await page
         .locator('.explorer [role="status"]')
-        .getByText(/Full-file source is not available/)
+        .getByText(/Filtered declarations for this file/)
         .waitFor();
       assert.equal(
         await page
           .locator('.explorer [role="alert"]')
-          .getByText(/Full-file source is not available/)
+          .getByText(/Filtered declarations for this file/)
           .count(),
         0,
       );

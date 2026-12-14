@@ -2,6 +2,7 @@ import { analysisResourceLimits } from '@codethread/code-model';
 import {
   analyzeProject,
   AnalysisError,
+  createProjectAnalysisSession,
   planRepositoryProjects,
   PROJECT_LIMITS,
 } from '@codethread/symbol-indexer';
@@ -11,8 +12,10 @@ import type {
   RepositoryProject,
 } from '@codethread/symbol-indexer';
 import { acquireGitRepository } from '../git-source/repository-intake.ts';
-import type { AcquiredGitRepository } from '../git-source/repository-intake.ts';
-import type { GitSourceRequest } from '../git-source/types.ts';
+import type {
+  AcquiredGitRepository,
+  GitRepositoryRequest,
+} from '../git-source/repository-intake.ts';
 import { repositoryWorkspaces } from './repository-workspaces.ts';
 import { createSessionBudget } from './session-budget.ts';
 
@@ -25,7 +28,7 @@ export interface RepositoryProjectState {
 
 /** Sequential project execution owns one overall deadline and bounded retained results. */
 export async function analyzeGitRepository(
-  request: Omit<GitSourceRequest, 'selectedPaths'>,
+  request: GitRepositoryRequest,
   pinnedAcquisition?: AcquiredGitRepository,
 ) {
   const limits = analysisResourceLimits('repository'),
@@ -70,6 +73,11 @@ export async function analyzeGitRepository(
     };
     const plan = planRepositoryProjects(environment);
     budget.throwIfStopped();
+    const workerSession = createProjectAnalysisSession({
+      ...environment,
+      repositoryId: acquired.repositoryId,
+      plan,
+    });
     const projects: RepositoryProjectState[] = [];
     let resultBytes = 0,
       memberships = 0,
@@ -114,80 +122,85 @@ export async function analyzeGitRepository(
         throw error;
       }
     };
-    for (
-      let projectIndex = 0;
-      projectIndex < plan.projects.length;
-      projectIndex++
-    ) {
-      const project = plan.projects[projectIndex]!;
-      if (!checkProjectBudget(projectIndex)) break;
-      if (project.status !== 'ready') {
-        projects.push({ project, status: project.status });
-        continue;
-      }
-      try {
-        const remaining = budget.remainingMs();
-        const snapshot = await analyzeProject({
-          ...environment,
-          repositoryId: acquired.repositoryId,
-          configPath: project.configPath,
-          rootPaths: project.rootPaths,
-          deadlineMs: remaining,
-          deadlineAt: budget.deadlineAt,
-          signal: budget.signal,
-        });
-        throwIfCallerCancelled();
-        budget.throwIfStopped();
-        const bytes = snapshot.execution?.ipcBytes ?? 0;
-        const sourceBytes = snapshot.facts.files.reduce(
-          (count, file) => count + file.byteLength,
-          0,
-        );
-        if (
-          resultBytes + bytes > PROJECT_LIMITS.maxSessionResultBytes ||
-          memberships + snapshot.facts.files.length >
-            PROJECT_LIMITS.maxMemberships ||
-          contextSourceBytes + sourceBytes >
-            PROJECT_LIMITS.maxContextSourceBytes
-        )
-          throw new AnalysisError(
-            'RESOURCE_LIMIT',
-            'Retained project results exceed the repository session limit',
-          );
-        resultBytes += bytes;
-        memberships += snapshot.facts.files.length;
-        contextSourceBytes += sourceBytes;
-        projects.push({ project, status: 'ready', snapshot });
-      } catch (error) {
-        if (
-          error instanceof AnalysisError &&
-          error.code === 'ANALYZER_BUILD_MISMATCH'
-        )
-          throw error;
-        if (error instanceof AnalysisError && error.code === 'CANCELLED') {
-          throwIfCallerCancelled();
-          if (!checkProjectBudget(projectIndex)) break;
-          throw error;
-        }
-        if (recordTimeout(error, projectIndex)) break;
+    try {
+      for (
+        let projectIndex = 0;
+        projectIndex < plan.projects.length;
+        projectIndex++
+      ) {
+        const project = plan.projects[projectIndex]!;
         if (!checkProjectBudget(projectIndex)) break;
-        projects.push({
-          project,
-          status: 'failed',
-          error: {
-            code:
-              error instanceof AnalysisError ? error.code : 'ANALYSIS_FAILED',
-            message:
-              error instanceof AnalysisError
-                ? error.message
-                : 'Project analysis failed.',
-          },
-        });
+        if (project.status !== 'ready') {
+          projects.push({ project, status: project.status });
+          continue;
+        }
+        try {
+          const remaining = budget.remainingMs();
+          const snapshot = await analyzeProject({
+            ...environment,
+            session: workerSession,
+            repositoryId: acquired.repositoryId,
+            configPath: project.configPath,
+            rootPaths: project.rootPaths,
+            deadlineMs: remaining,
+            deadlineAt: budget.deadlineAt,
+            signal: budget.signal,
+          });
+          throwIfCallerCancelled();
+          budget.throwIfStopped();
+          const bytes = snapshot.execution?.ipcBytes ?? 0;
+          const sourceBytes = snapshot.facts.files.reduce(
+            (count, file) => count + file.byteLength,
+            0,
+          );
+          if (
+            resultBytes + bytes > PROJECT_LIMITS.maxSessionResultBytes ||
+            memberships + snapshot.facts.files.length >
+              PROJECT_LIMITS.maxMemberships ||
+            contextSourceBytes + sourceBytes >
+              PROJECT_LIMITS.maxContextSourceBytes
+          )
+            throw new AnalysisError(
+              'RESOURCE_LIMIT',
+              'Retained project results exceed the repository session limit',
+            );
+          resultBytes += bytes;
+          memberships += snapshot.facts.files.length;
+          contextSourceBytes += sourceBytes;
+          projects.push({ project, status: 'ready', snapshot });
+        } catch (error) {
+          if (
+            error instanceof AnalysisError &&
+            error.code === 'ANALYZER_BUILD_MISMATCH'
+          )
+            throw error;
+          if (error instanceof AnalysisError && error.code === 'CANCELLED') {
+            throwIfCallerCancelled();
+            if (!checkProjectBudget(projectIndex)) break;
+            throw error;
+          }
+          if (recordTimeout(error, projectIndex)) break;
+          if (!checkProjectBudget(projectIndex)) break;
+          projects.push({
+            project,
+            status: 'failed',
+            error: {
+              code:
+                error instanceof AnalysisError ? error.code : 'ANALYSIS_FAILED',
+              message:
+                error instanceof AnalysisError
+                  ? error.message
+                  : 'Project analysis failed.',
+            },
+          });
+        }
+        parentPeakRssBytes = Math.max(
+          parentPeakRssBytes,
+          process.memoryUsage().rss,
+        );
       }
-      parentPeakRssBytes = Math.max(
-        parentPeakRssBytes,
-        process.memoryUsage().rss,
-      );
+    } finally {
+      workerSession.close();
     }
     throwIfCallerCancelled();
     const analyzed = new Set<string>();

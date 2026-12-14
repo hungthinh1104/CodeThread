@@ -215,11 +215,15 @@ function parseArgs(
   argv: readonly string[],
   workspaceDir: string,
 ): StackOptions {
-  let apiPort = Number(process.env.CODETHREAD_API_PORT ?? '8765');
-  let webPort = Number(
+  let apiPort = parsePort(
+    process.env.CODETHREAD_API_PORT ?? '8765',
+    'CODETHREAD_API_PORT',
+  );
+  let webPort = parsePort(
     process.env.CODETHREAD_WORKSPACE_PORT ??
       process.env.CODETHREAD_WEB_PORT ??
       '3000',
+    'CODETHREAD_WORKSPACE_PORT',
   );
   let migrate = false;
   let mode: 'dev' | 'start' | undefined;
@@ -232,10 +236,14 @@ function parseArgs(
       mode = 'dev';
     } else if (arg === '--prod' || arg === '--start') {
       mode = 'start';
-    } else if (arg === '--api-port' && argv[i + 1]) {
-      apiPort = parsePort(argv[++i]!, '--api-port');
-    } else if (arg === '--web-port' && argv[i + 1]) {
-      webPort = parsePort(argv[++i]!, '--web-port');
+    } else if (arg === '--api-port') {
+      const next = argv[++i];
+      if (!next) throw new Error('--api-port requires a TCP port number.');
+      apiPort = parsePort(next, '--api-port');
+    } else if (arg === '--web-port') {
+      const next = argv[++i];
+      if (!next) throw new Error('--web-port requires a TCP port number.');
+      webPort = parsePort(next, '--web-port');
     } else if (arg === '--help' || arg === '-h') {
       console.log(
         [
@@ -312,11 +320,12 @@ async function main(): Promise<void> {
       'CODETHREAD_ALLOWED_REPO_ROOT is required (absolute path containing local Git repositories).',
     );
 
-  const token =
-    process.env.CODETHREAD_API_TOKEN &&
-    process.env.CODETHREAD_API_TOKEN.length >= 32
-      ? process.env.CODETHREAD_API_TOKEN
-      : randomBytes(32).toString('hex');
+  const configuredToken = process.env.CODETHREAD_API_TOKEN;
+  if (configuredToken !== undefined && configuredToken.length < 32)
+    throw new Error(
+      'CODETHREAD_API_TOKEN must be at least 32 characters when set (or unset to generate an ephemeral token).',
+    );
+  const token = configuredToken ?? randomBytes(32).toString('hex');
 
   const apiOrigin = `http://127.0.0.1:${options.apiPort}`;
   const webOrigin = `http://127.0.0.1:${options.webPort}`;
