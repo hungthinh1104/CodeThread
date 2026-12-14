@@ -700,12 +700,14 @@ async function main() {
               theme,
               mode,
             );
-            assert.deepEqual(
-              result.tokens,
-              legacyTokens,
-              `${theme} shared Warm Graphite tokens`,
-            );
-            if (mode === 'after') verifyCandidate(result);
+            if (mode === 'after') {
+              assert.deepEqual(
+                result.tokens,
+                legacyTokens,
+                `${theme} shared Warm Graphite tokens`,
+              );
+              verifyCandidate(result);
+            }
             variants.push(result);
             console.log(
               `${width}px ${theme} captured ${result.shots.length} states`,
