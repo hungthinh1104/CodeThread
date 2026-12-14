@@ -1203,6 +1203,21 @@ function collectSemanticDiagnosticFiles(
         const isTestCall = isTestMacroCallee(node.expression);
         if (isTestCall) add(file);
         if (callOwner || inTestMacro) addDirectTarget(file, node.expression);
+        if (
+          inTestMacro &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === 'spyOn' &&
+          node.arguments.length >= 2 &&
+          ts.isStringLiteralLike(node.arguments[1]!)
+        ) {
+          const objType = checker.getTypeAtLocation(node.arguments[0]!);
+          const prop = objType.getProperty(node.arguments[1]!.text);
+          const targetFile = prop?.declarations?.[0]?.getSourceFile();
+          if (targetFile) {
+            add(file);
+            add(targetFile);
+          }
+        }
         if (referenceOwner)
           for (const argument of node.arguments) {
             const access = referenceArgument(argument);

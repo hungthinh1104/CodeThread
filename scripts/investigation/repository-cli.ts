@@ -79,7 +79,10 @@ async function chooseProject(
         );
     } catch (error) {
       printError(error);
-      if (error instanceof CliError && error.code === 'SESSION_LIMIT') {
+      if (
+        !input.terminal ||
+        (error instanceof CliError && error.code === 'SESSION_LIMIT')
+      ) {
         process.exitCode = 2;
         return null;
       }

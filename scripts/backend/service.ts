@@ -35,6 +35,7 @@ export class ServiceError extends Error {
 export type BackendConfig = {
   root: string;
   analyzerBuildHash: string;
+  allowLocalRemoteForTests?: boolean;
   onPhase?: (
     phase: 'source_acquisition' | 'analysis' | 'persistence',
     durationMs: number,
@@ -214,12 +215,16 @@ export class ScanService {
       VALUES(${id},${safe})`;
     return { id, locator: safe };
   }
-  async clone(remoteUrl: string, name?: string) {
+  async clone(remoteUrl: string, name?: string, signal?: AbortSignal) {
     try {
       const cloned = await cloneRemoteRepository({
         remoteUrl,
         allowedRoot: this.config.root,
         ...(name ? { name } : {}),
+        ...(signal ? { signal } : {}),
+        ...(this.config.allowLocalRemoteForTests
+          ? { allowLocalRemoteForTests: true }
+          : {}),
       });
       const id = randomUUID();
       await this.db`INSERT INTO codethread.repository(id,local_locator)
@@ -244,13 +249,17 @@ export class ScanService {
       throw error;
     }
   }
-  async pull(rawId: string) {
+  async pull(rawId: string, signal?: AbortSignal) {
     const id = rawId.toLowerCase();
     const row = await this.repository(id);
     try {
       const pulled = await pullLocalRepository({
         repositoryPath: row.locator as string,
         allowedRoot: this.config.root,
+        ...(signal ? { signal } : {}),
+        ...(this.config.allowLocalRemoteForTests
+          ? { allowLocalRemoteForTests: true }
+          : {}),
       });
       return { repositoryId: id, ...pulled };
     } catch (error) {
@@ -281,7 +290,7 @@ export class ScanService {
   async repositoryScans(repositoryId: string) {
     await this.repository(repositoryId);
     return this
-      .db`SELECT id,repository_id,generation,state,attempt,revision_selector,
+      .db`SELECT id,repository_id,generation,state,attempt,revision_selector,path_prefixes,
       git_commit_oid,git_tree_oid,activation_result,error_code,error_message,created_at,updated_at
       FROM codethread.scan_job WHERE repository_id=${repositoryId}
       ORDER BY created_at DESC, id DESC LIMIT 25`;
@@ -375,7 +384,7 @@ export class ScanService {
   }
   async job(id: string, db = this.db) {
     const row = (
-      await db`SELECT id,repository_id,generation,state,attempt,revision_selector,
+      await db`SELECT id,repository_id,generation,state,attempt,revision_selector,path_prefixes,
       git_commit_oid,git_tree_oid,activation_result,error_code,error_message,created_at,updated_at
       FROM codethread.scan_job WHERE id=${id}`
     )[0];

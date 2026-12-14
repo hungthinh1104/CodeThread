@@ -379,6 +379,19 @@ export async function pullLocalRepository(options: {
   const protocolFlags = options.allowLocalRemoteForTests
     ? []
     : ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always'];
+  let isShallow: boolean;
+  try {
+    const shallowCheck = await runRemoteGit(
+      git,
+      ['-C', locator, 'rev-parse', '--is-shallow-repository'],
+      locator,
+      5_000,
+      options.signal,
+    );
+    isShallow = shallowCheck.stdout === 'true';
+  } catch {
+    isShallow = false;
+  }
   await runRemoteGit(
     git,
     [
@@ -392,8 +405,7 @@ export async function pullLocalRepository(options: {
       'core.symlinks=false',
       ...protocolFlags,
       'fetch',
-      '--depth',
-      '1',
+      ...(isShallow ? ['--depth', '1'] : []),
       '--no-tags',
       '--prune',
       'origin',
@@ -402,13 +414,49 @@ export async function pullLocalRepository(options: {
     timeoutMs,
     options.signal,
   );
-  const { stdout: remoteHead } = await runRemoteGit(
-    git,
-    ['-C', locator, 'rev-parse', '--verify', 'FETCH_HEAD'],
-    locator,
-    10_000,
-    options.signal,
-  );
+  let headBranch: string | null = null;
+  try {
+    const sym = await runRemoteGit(
+      git,
+      ['-C', locator, 'symbolic-ref', '-q', '--short', 'HEAD'],
+      locator,
+      5_000,
+      options.signal,
+    );
+    if (sym.stdout) headBranch = sym.stdout;
+  } catch {
+    headBranch = null;
+  }
+  const candidateRefs = [
+    '@{upstream}',
+    ...(headBranch ? [`refs/remotes/origin/${headBranch}`] : []),
+    'refs/remotes/origin/HEAD',
+    'FETCH_HEAD',
+  ];
+  let remoteHead = '';
+  for (const ref of candidateRefs) {
+    try {
+      const resolved = await runRemoteGit(
+        git,
+        ['-C', locator, 'rev-parse', '--verify', ref],
+        locator,
+        5_000,
+        options.signal,
+      );
+      if (resolved.stdout) {
+        remoteHead = resolved.stdout;
+        break;
+      }
+    } catch {
+      // Try next tracking candidate.
+    }
+  }
+  if (!remoteHead) {
+    throw new GitSourceError(
+      'GIT_FAILED',
+      'Unable to resolve fetched remote commit.',
+    );
+  }
 
   // Only advance HEAD ref automatically on managed no-checkout clones (zero working-tree files besides .git).
   const dirEntries = await readdir(locator);

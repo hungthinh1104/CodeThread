@@ -145,4 +145,75 @@ describe('managed no-checkout clone and pull workflow', () => {
     expect(secondPull.updated).toBe(false);
     expect(secondPull.fastForwarded).toBe(false);
   }, 30_000);
+
+  it('preserves full history when pulling a non-shallow repo and resolves ancestor/referenced tsconfig on scoped scans', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ct-remote-full-'));
+    tempDirs.push(root);
+    const bareOrigin = join(root, 'origin.git');
+    const allowedRoot = join(root, 'allowed');
+    const localRepo = join(allowedRoot, 'full-repo');
+    await Promise.all([mkdir(bareOrigin), mkdir(allowedRoot)]);
+
+    await git(bareOrigin, ['init', '--bare']);
+    await git(allowedRoot, ['clone', bareOrigin, localRepo]);
+    await git(localRepo, ['config', 'user.name', 'CodeThread Test']);
+    await git(localRepo, ['config', 'user.email', 'test@example.invalid']);
+    await mkdir(join(localRepo, 'packages', 'app', 'src'), { recursive: true });
+    await mkdir(join(localRepo, 'packages', 'shared'), { recursive: true });
+    await writeFile(
+      join(localRepo, 'tsconfig.base.json'),
+      JSON.stringify({ compilerOptions: { strict: true } }),
+    );
+    await writeFile(
+      join(localRepo, 'packages', 'shared', 'tsconfig.json'),
+      JSON.stringify({ compilerOptions: { composite: true } }),
+    );
+    await writeFile(
+      join(localRepo, 'packages', 'app', 'tsconfig.json'),
+      JSON.stringify({
+        extends: '../../tsconfig.base.json',
+        references: [{ path: '../shared' }],
+      }),
+    );
+    await writeFile(
+      join(localRepo, 'packages', 'app', 'src', 'main.ts'),
+      'export function run() { return 42; }\n',
+    );
+    await git(localRepo, ['add', '.']);
+    await git(localRepo, ['commit', '-m', 'first']);
+    const branch = await git(localRepo, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    await git(localRepo, ['push', '-u', 'origin', branch]);
+
+    await writeFile(
+      join(localRepo, 'packages', 'app', 'src', 'extra.ts'),
+      'export const extra = 1;\n',
+    );
+    await git(localRepo, ['add', '.']);
+    await git(localRepo, ['commit', '-m', 'second']);
+    await git(localRepo, ['push', 'origin', branch]);
+
+    // Pull on full (non-shallow) repo must keep full history (never turn shallow)
+    const pulled = await pullLocalRepository({
+      repositoryPath: localRepo,
+      allowedRoot,
+      allowLocalRemoteForTests: true,
+    });
+    expect(pulled.updated).toBe(false);
+    expect(pulled.fastForwarded).toBe(false);
+    expect(await git(localRepo, ['rev-parse', '--is-shallow-repository'])).toBe(
+      'false',
+    );
+
+    // Scoped intake on packages/app must still pull referenced sibling/root tsconfigs
+    const acquired = await acquireGitRepository({
+      repositoryId: '88888888-8888-4888-8888-888888888888',
+      repositoryPath: localRepo,
+      revision: 'HEAD',
+      pathPrefixes: ['packages/app'],
+    });
+    const metadataPaths = acquired.metadata.map((m) => m.path);
+    expect(metadataPaths).toContain('packages/app/tsconfig.json');
+    expect(metadataPaths).toContain('tsconfig.base.json');
+    expect(metadataPaths).toContain('packages/shared/tsconfig.json');
+  }, 30_000);
 });

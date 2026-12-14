@@ -33,6 +33,7 @@ const scanJobRowSchema = z.strictObject({
   state: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   attempt: z.number().int().nonnegative(),
   revision_selector: z.string().min(1).max(1024),
+  path_prefixes: z.array(z.string().min(1).max(1024)).nullable().optional(),
   git_commit_oid: z
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)

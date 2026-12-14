@@ -60,6 +60,7 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
     { success, failure } = dependencies,
     source = backendContractSource;
   let cancelledScanId = '';
+  let clonedRepositoryId = '';
   function scanPath(): string {
     return `/v1/scans/${ctx().scanId}`;
   }
@@ -154,6 +155,50 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
       },
     },
     {
+      route: 'POST /v1/repositories/clone',
+      positive: async () => {
+        const remote = await dependencies.createRepositoryFixture();
+        const body = await success(
+          'POST /v1/repositories/clone',
+          '/v1/repositories/clone',
+          {
+            method: 'POST',
+            body: {
+              remoteUrl: remote,
+              name: `clone-${randomUUID().slice(0, 8)}`,
+            },
+          },
+        );
+        clonedRepositoryId = String(body.id);
+        expect(body.commitId).toMatch(/^[0-9a-f]{40}$/);
+        const readback = await success(
+          'GET /v1/repositories/:id',
+          `/v1/repositories/${clonedRepositoryId}`,
+        );
+        expect(readback).toMatchObject({ id: body.id, locator: body.locator });
+      },
+      negative: async () => {
+        await rejectStructuredBodyVariants('/v1/repositories/clone', {
+          remoteUrl: 'https://github.com/example/repo.git',
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_REQUEST', {
+          method: 'POST',
+          body: { remoteUrl: null },
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_REQUEST', {
+          method: 'POST',
+          body: { remoteUrl: 'x'.repeat(2049) },
+        });
+        await failure('/v1/repositories/clone', 400, 'INVALID_REPOSITORY', {
+          method: 'POST',
+          body: {
+            remoteUrl: 'https://github.com/example/repo.git',
+            name: '..',
+          },
+        });
+      },
+    },
+    {
       route: 'GET /v1/repositories',
       positive: async () => {
         const rows = await success('GET /v1/repositories', '/v1/repositories');
@@ -183,6 +228,58 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
       negative: async () => {
         await failure('/v1/repositories/not-a-uuid', 400, 'INVALID_REQUEST');
         await failure(`/v1/repositories/${randomUUID()}`, 404, 'NOT_FOUND');
+      },
+    },
+    {
+      route: 'POST /v1/repositories/:id/pull',
+      positive: async () => {
+        if (!clonedRepositoryId) {
+          const remote = await dependencies.createRepositoryFixture();
+          const cloned = await success(
+            'POST /v1/repositories/clone',
+            '/v1/repositories/clone',
+            {
+              method: 'POST',
+              body: {
+                remoteUrl: remote,
+                name: `pull-${randomUUID().slice(0, 8)}`,
+              },
+            },
+          );
+          clonedRepositoryId = String(cloned.id);
+        }
+        const body = await success(
+          'POST /v1/repositories/:id/pull',
+          `/v1/repositories/${clonedRepositoryId}/pull`,
+          { method: 'POST' },
+        );
+        expect(body).toMatchObject({
+          repositoryId: clonedRepositoryId,
+          updated: false,
+          fastForwarded: false,
+        });
+      },
+      negative: async () => {
+        await failure(
+          `/v1/repositories/${ctx().repositoryId}/pull`,
+          400,
+          'INVALID_REQUEST',
+          { method: 'POST', body: { unexpected: true } },
+        );
+        await failure(
+          '/v1/repositories/not-a-uuid/pull',
+          400,
+          'INVALID_REQUEST',
+          {
+            method: 'POST',
+          },
+        );
+        await failure(
+          `/v1/repositories/${randomUUID()}/pull`,
+          404,
+          'NOT_FOUND',
+          { method: 'POST' },
+        );
       },
     },
     {

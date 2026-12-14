@@ -631,6 +631,9 @@ export function createProjectAnalysisSession(
     close() {
       if (closed) return;
       closed = true;
+      failPending(
+        new AnalysisError('CANCELLED', 'Analysis session was closed'),
+      );
       if (child) {
         try {
           child.stdin.end(JSON.stringify({ type: 'close' }) + '\n');

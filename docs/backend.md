@@ -51,6 +51,11 @@ Current migrations provide:
   `429 SCAN_QUEUE_FULL` without advancing repository generation.
 - `007_fence_scan_inputs.sql`: prevents new input or project provenance on a
   terminal job and freezes its result fields. Existing rows are not rewritten.
+- `008_retention_hardening.sql`: tightens manual retention pruning checks and
+  lock ordering across terminal jobs, snapshots, and source objects.
+- `009_scan_path_prefixes.sql`: adds immutable `path_prefixes TEXT[]` (1–64
+  non-empty relative paths when set) to `codethread.scan_job` for bounded
+  subsystem scanning on large repositories.
 
 Use a dedicated migration owner for DDL. `pnpm backend:roles` applies the
 idempotent `db/roles.sql` grants for `codethread_runtime` and
@@ -178,10 +183,12 @@ returned by `BackendQueryService` before transport (`ADR-0010`, `ADR-0011`).
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/health`                                       | No body; returns API/database/worker readiness and status 503 when not ready.                                                                                                                                                    |
 | `POST /v1/repositories`                                | Validates and registers a repository beneath the configured root.                                                                                                                                                                |
+| `POST /v1/repositories/clone`                          | Clones a public HTTPS Git repository (`--no-checkout --depth 1`, hooks/symlinks/fsmonitor disabled, SSRF-blocked) beneath the configured root and registers it.                                                                  |
 | `GET /v1/repositories`                                 | Lists up to 50 repository state rows.                                                                                                                                                                                            |
 | `GET /v1/repositories/:id`                             | Returns repository state or 404.                                                                                                                                                                                                 |
+| `POST /v1/repositories/:id/pull`                       | Requires an empty body; safely fetches `origin` (hooks/symlinks disabled, preserving non-shallow history) and fast-forwards managed no-checkout clones.                                                                          |
 | `GET /v1/repositories/:id/scans`                       | Lists up to 25 recent scan jobs for a repository, newest first, or 404.                                                                                                                                                          |
-| `POST /v1/repositories/:id/scans`                      | Queues an idempotent revision request; global 32-job bound returns 429 `SCAN_QUEUE_FULL`.                                                                                                                                        |
+| `POST /v1/repositories/:id/scans`                      | Queues an idempotent revision request (with optional `pathPrefixes` for bounded subsystem scans); global 32-job bound returns 429 `SCAN_QUEUE_FULL`.                                                                             |
 | `GET /v1/scans/:id`                                    | Returns scan state, pinned commit/tree, attempt and activation result, or 404.                                                                                                                                                   |
 | `POST /v1/scans/:id/cancel`                            | Requires an empty body; cancels queued/running work; missing or terminal jobs return 409.                                                                                                                                        |
 | `POST /v1/scans/:id/viewer`                            | Requires an empty body; opens a viewer from a succeeded, pinned scan; missing scan returns 404, a non-ready scan returns 409 `VIEWER_NOT_READY`, capacity returns 429 `VIEWER_CAPACITY`, and an unavailable adapter returns 503. |
@@ -211,7 +218,7 @@ the documented `offset`, `query`, and `path` keys are accepted on the respective
 GET routes. Repeated or unknown keys return 400, and offsets must be unsigned
 base-10 integers.
 
-All 21 persistent routes validate successful responses through the route-keyed
+All 23 persistent routes validate successful responses through the route-keyed
 schemas in `scripts/backend/http-contracts.ts`. Repository and scan queries are
 projected into explicit public DTOs, including ISO timestamps and decimal
 generation strings, so database driver rows are not the wire contract. Health

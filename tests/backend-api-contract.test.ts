@@ -202,6 +202,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL backend HTTP contract matrix', () => {
       {
         root: dirname(fixture.directory),
         analyzerBuildHash: analyzerBuildHash(),
+        allowLocalRemoteForTests: true,
       },
       lease,
     );

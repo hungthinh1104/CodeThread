@@ -47,12 +47,13 @@ pnpm stack:start --migrate
 ```
 
 Open `http://127.0.0.1:3000/` to investigate symbols (`/`), register local
-repositories beneath `CODETHREAD_ALLOWED_REPO_ROOT` and queue scans
-(`/repositories`), or monitor/cancel scan runs and inspect project/file
-artifacts (`/scans/[scanId]`, `ADR-0014`). To run the two processes separately,
-start the backend with `pnpm backend:start` and in a second terminal set
-`CODETHREAD_API_TOKEN` to the same token and run `pnpm workspace:dev` (defaults
-to IPv4 loopback port 8765).
+repositories beneath `CODETHREAD_ALLOWED_REPO_ROOT`, safely clone public HTTPS
+Git repositories (`--no-checkout`), pull updates, and queue whole-repository or
+subfolder-scoped (`pathPrefixes`) scans (`/repositories`), or monitor/cancel
+scan runs and inspect project/file artifacts (`/scans/[scanId]`, `ADR-0014`). To
+run the two processes separately, start the backend with `pnpm backend:start`
+and in a second terminal set `CODETHREAD_API_TOKEN` to the same token and run
+`pnpm workspace:dev` (defaults to IPv4 loopback port 8765).
 
 The Workspace shows project-scoped static relationships (`Trace`), directed
 exact symbol paths (`Paths`), static Jest/Vitest test traces (`Tests`,
@@ -62,8 +63,9 @@ See its [scope and dependency risk](docs/design/investigation-workspace.md).
 
 Optional evidence-bound AI notes (`Notes` tab) stay disabled by default. To opt
 in with local Ollama (default loopback endpoint) or remote Gemini (default model
-`gemini-2.5-flash`), uncomment the AI variables in `.env` or export them before
-starting the stack (never commit keys):
+`gemini-3.5-flash-lite`, override via `CODETHREAD_AI_MODEL`), uncomment the AI
+variables in `.env` or export them before starting the stack (never commit
+keys):
 
 ```sh
 export CODETHREAD_AI_ENABLED=1

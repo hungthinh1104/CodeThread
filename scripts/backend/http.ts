@@ -124,7 +124,20 @@ export function makeApi(
       } else if (is('POST', 'v1', 'repositories', 'clone')) {
         assertQueryParameters(url);
         const input = cloneRepository.parse(await readJson(req));
-        result = await service.clone(input.remoteUrl, input.name);
+        const abort = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) abort.abort();
+        };
+        res.once('close', onClose);
+        try {
+          result = await service.clone(
+            input.remoteUrl,
+            input.name,
+            abort.signal,
+          );
+        } finally {
+          res.off('close', onClose);
+        }
         responseRoute = 'POST /v1/repositories/clone';
       } else if (is('GET', 'v1', 'repositories')) {
         assertQueryParameters(url);
@@ -137,7 +150,16 @@ export function makeApi(
       } else if (is('POST', 'v1', 'repositories', '*', 'pull')) {
         assertQueryParameters(url);
         await assertNoBody(req);
-        result = await service.pull(uuid.parse(p[2]));
+        const abort = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) abort.abort();
+        };
+        res.once('close', onClose);
+        try {
+          result = await service.pull(uuid.parse(p[2]), abort.signal);
+        } finally {
+          res.off('close', onClose);
+        }
         responseRoute = 'POST /v1/repositories/:id/pull';
       } else if (is('GET', 'v1', 'repositories', '*', 'scans')) {
         assertQueryParameters(url);
