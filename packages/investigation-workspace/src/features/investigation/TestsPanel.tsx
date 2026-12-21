@@ -275,11 +275,12 @@ export function TestsPanel({
                   </ul>
                   {symbolTests.meta.truncated ? (
                     <p className="muted small">
-                      Showing first {symbolTests.items.length} matches (
-                      {symbolTests.meta.truncationReasons
-                        .map((reason) => formatTruncationReason(m, reason))
-                        .join(', ')}
-                      ).
+                      {format(m.tests.showingFirstMatches, {
+                        count: symbolTests.items.length,
+                        reasons: symbolTests.meta.truncationReasons
+                          .map((reason) => formatTruncationReason(m, reason))
+                          .join(', '),
+                      })}
                     </p>
                   ) : null}
                 </>
@@ -341,7 +342,7 @@ export function TestsPanel({
             {tests && tests.items.length === 0 ? (
               <p className="muted small">
                 {submittedFilter
-                  ? format(m.scan.noFilesMatchFilter, {
+                  ? format(m.tests.noTestsMatchFilter, {
                       query: submittedFilter,
                     })
                   : m.tests.noTestsFound}
@@ -375,11 +376,12 @@ export function TestsPanel({
                 </ul>
                 {tests.meta.truncated ? (
                   <p className="muted small">
-                    Showing first {tests.items.length} tests (
-                    {tests.meta.truncationReasons
-                      .map((reason) => formatTruncationReason(m, reason))
-                      .join(', ')}
-                    ). Refine the filter to narrow results.
+                    {format(m.tests.showingFirstTests, {
+                      count: tests.items.length,
+                      reasons: tests.meta.truncationReasons
+                        .map((reason) => formatTruncationReason(m, reason))
+                        .join(', '),
+                    })}
                   </p>
                 ) : null}
               </>
@@ -388,7 +390,7 @@ export function TestsPanel({
 
           {traceLoading ? (
             <p className="status-line" role="status">
-              {m.tests.loadingTests}
+              {m.tests.loadingTrace}
             </p>
           ) : null}
           {traceError ? (

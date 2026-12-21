@@ -300,11 +300,11 @@ export function QuickJumpDialog({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : !error ? (
             <p className="muted small quick-jump-status">
               {query.trim() ? c.quickJumpNoResults : c.quickJumpEmpty}
             </p>
-          )}
+          ) : null}
         </div>
 
         <div className="quick-jump-footer">

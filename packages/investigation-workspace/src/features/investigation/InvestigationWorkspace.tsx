@@ -29,6 +29,7 @@ export function InvestigationWorkspace() {
     inspector,
     workspace,
     sessionExpired,
+    onReconnectSession,
     explorerModel,
     mainModel,
     inspectorModel,
@@ -216,16 +217,23 @@ export function InvestigationWorkspace() {
         }
         rightExtra={
           workspace ? (
-            <span
-              className={sessionExpired ? 'status-expired' : 'status-expiry'}
-              role={sessionExpired ? 'status' : undefined}
-            >
-              {sessionExpired
-                ? m.status.sessionExpired
-                : format(m.status.expiresAt, {
-                    time: formatExpiry(workspace.expiresAt, locale),
-                  })}
-            </span>
+            sessionExpired ? (
+              <span role="status">
+                <button
+                  type="button"
+                  className="status-btn status-expired"
+                  onClick={onReconnectSession}
+                >
+                  {m.status.sessionExpired}
+                </button>
+              </span>
+            ) : (
+              <span className="status-expiry">
+                {format(m.status.expiresAt, {
+                  time: formatExpiry(workspace.expiresAt, locale),
+                })}
+              </span>
+            )
           ) : null
         }
         theme={layout.theme}

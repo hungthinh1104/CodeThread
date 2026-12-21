@@ -366,7 +366,18 @@ async function backendRequest(
       'The local backend returned an unexpected redirect.',
     );
   }
-  const value = await boundedJson(response);
+  let value: unknown;
+  try {
+    value = await boundedJson(response);
+  } catch (error) {
+    if (isTimeoutError(error))
+      throw new WorkspaceBffError(
+        504,
+        'BACKEND_TIMEOUT',
+        'The local CodeThread backend timed out.',
+      );
+    throw error;
+  }
   if (!response.ok) {
     const error = backendApiErrorResponseSchema.safeParse(value);
     throw new WorkspaceBffError(
@@ -624,10 +635,11 @@ export async function forwardViewerOperation(
         'VIEWER_TIMEOUT',
         'The local snapshot viewer timed out.',
       );
+    if (sessionId) sessions.delete(sessionId);
     throw new WorkspaceBffError(
-      503,
-      'VIEWER_UNAVAILABLE',
-      'The local snapshot viewer is unavailable.',
+      401,
+      'WORKSPACE_SESSION_EXPIRED',
+      'Reopen a scan to continue this investigation.',
     );
   }
   if (response.status >= 300 && response.status < 400) {
@@ -638,14 +650,42 @@ export async function forwardViewerOperation(
       'The local viewer returned an unexpected redirect.',
     );
   }
-  const result = await boundedJson(response);
+  let result: unknown;
+  try {
+    result = await boundedJson(response);
+  } catch (error) {
+    if (isTimeoutError(error))
+      throw new WorkspaceBffError(
+        504,
+        'VIEWER_TIMEOUT',
+        'The local snapshot viewer timed out.',
+      );
+    throw error;
+  }
   if (!response.ok) {
     const error = backendApiErrorResponseSchema.safeParse(result);
-    throw new WorkspaceBffError(
+    const code = error.success
+      ? error.data.error.code
+      : 'VIEWER_REQUEST_FAILED';
+    const err = new WorkspaceBffError(
       response.status,
-      error.success ? error.data.error.code : 'VIEWER_REQUEST_FAILED',
+      code,
       'The local snapshot viewer could not complete this request.',
     );
+    const isEntityNotFound =
+      response.status === 404 &&
+      (code === 'ENTITY_NOT_FOUND' ||
+        code === 'SNAPSHOT_NOT_FOUND' ||
+        code === 'NOT_FOUND');
+    if (!isEntityNotFound && isStaleViewerError(err)) {
+      if (sessionId) sessions.delete(sessionId);
+      throw new WorkspaceBffError(
+        401,
+        'WORKSPACE_SESSION_EXPIRED',
+        'Reopen a scan to continue this investigation.',
+      );
+    }
+    throw err;
   }
   try {
     return responseSchema.parse(result);

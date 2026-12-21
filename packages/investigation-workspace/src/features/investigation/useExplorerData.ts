@@ -87,7 +87,13 @@ export function useExplorerData({
     ++searchGeneration.current;
     setSearch(emptySearchState());
     setSearchError(null);
-    setSearchLoading(Boolean(workspace && projects));
+    setSearchLoading(
+      Boolean(
+        workspace &&
+        projects &&
+        (searchMode === 'repository' || (scopeRef.current && session)),
+      ),
+    );
   }
 
   function updateSearchMode(value: 'project' | 'repository') {
@@ -96,7 +102,13 @@ export function useExplorerData({
     ++searchGeneration.current;
     setSearch(emptySearchState());
     setSearchError(null);
-    setSearchLoading(Boolean(workspace && projects));
+    setSearchLoading(
+      Boolean(
+        workspace &&
+        projects &&
+        (value === 'repository' || (scopeRef.current && session)),
+      ),
+    );
   }
 
   function filterByFilePath(path: string) {
@@ -166,9 +178,15 @@ export function useExplorerData({
   }, [workspace?.scanId]);
 
   useEffect(() => {
-    if (!workspace || !projects) return;
+    if (!workspace || !projects) {
+      setSearchLoading(false);
+      return;
+    }
     const scope = scopeRef.current;
-    if (searchMode === 'project' && (!scope || !session)) return;
+    if (searchMode === 'project' && (!scope || !session)) {
+      setSearchLoading(false);
+      return;
+    }
     const generation = ++searchGeneration.current;
     const contextGenerationAtStart = contextGenerationRef.current;
     const delayMs = searchQuery.length > 0 ? 200 : 0;

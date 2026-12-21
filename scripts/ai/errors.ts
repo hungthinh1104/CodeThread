@@ -18,7 +18,7 @@ export function sanitizeAiMessage(message: string): string {
     )
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
     .replace(
-      /(?:api[_-]?key|x-goog-api-key|authorization|password|passwd|pwd|secret|token|client[_-]?secret)\s*[:=]\s*[^\s,;]+/gi,
+      /(?:[A-Za-z0-9_.-]*(?:api[_-]?key|x-goog-api-key|authorization|password|passwd|pwd|secret|token|client[_-]?secret)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;]+)/gi,
       '[REDACTED]',
     )
     .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED]')

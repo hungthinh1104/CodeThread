@@ -30,7 +30,7 @@ export const en = {
   status: {
     pinnedStatic: 'Pinned snapshot · static evidence',
     resetLayout: 'Reset layout',
-    sessionExpired: 'Session expired — reselect a repository.',
+    sessionExpired: 'Session expired — reconnect',
     expiresAt: 'Expires {time}',
     colorTheme: 'Color theme',
     themeAuto: 'Auto',
@@ -230,7 +230,12 @@ export const en = {
     snapshotTestsHeading: 'Snapshot tests',
     filterPlaceholder: 'Filter test names or file paths…',
     loadingTests: 'Loading static tests…',
+    loadingTrace: 'Loading test trace…',
     noTestsFound: 'No static tests found in this snapshot.',
+    noTestsMatchFilter: 'No static tests match “{query}”.',
+    showingFirstMatches: 'Showing first {count} matches ({reasons}).',
+    showingFirstTests:
+      'Showing first {count} tests ({reasons}). Refine the filter to narrow results.',
     inspectTestSource: 'Inspect test source',
     phaseBeforeAll: 'Before all',
     phaseBeforeEach: 'Before each',

@@ -7,7 +7,13 @@ import {
   readWorkspaceMetadata,
   rememberWorkspaceScan,
 } from './api.ts';
-import { errorMessage, projectScope, readSession } from './scoped-api.ts';
+import {
+  errorMessage,
+  parseWorkspaceDeepLink,
+  projectScope,
+  readSession,
+  selectInitialProject,
+} from './scoped-api.ts';
 import type {
   ProjectContexts,
   RepositoryItem,
@@ -28,6 +34,7 @@ type RetryTarget =
       kind: 'contexts';
       metadata: WorkspaceMetadata;
       preferredProjectId?: string | null;
+      deepSymbol?: { id: string; view: NavigationEntry['view'] } | null;
     }
   | null;
 
@@ -43,7 +50,10 @@ type SessionInput = {
   onResetProject: (clearCatalog: boolean) => void;
   onResetWorkspace: () => void;
   onUnmountInvalidate: () => void;
-  onResetHistory: (entry: NavigationEntry | null) => void;
+  onResetHistory: (
+    entry: NavigationEntry | null,
+    preserveUrl?: boolean,
+  ) => void;
   onPushHistory: (entry: NavigationEntry) => void;
   onDeepLinkSymbol?: (
     scope: Scope,
@@ -69,6 +79,7 @@ export function useWorkspaceSession(input: SessionInput) {
 
   const retryTargetRef = useRef<RetryTarget>(null);
   const workspaceGeneration = useRef(0);
+  const lastScanIdRef = useRef<string | null>(null);
 
   function reportWorkspaceError(message: string | null, retryable = false) {
     setWorkspaceError(message);
@@ -86,7 +97,7 @@ export function useWorkspaceSession(input: SessionInput) {
     return generation;
   }
 
-  function resetWorkspace() {
+  function resetWorkspace(preserveUrl = false) {
     const generation = ++workspaceGeneration.current;
     ++input.selectionGenerationRef.current;
     retryTargetRef.current = null;
@@ -95,7 +106,7 @@ export function useWorkspaceSession(input: SessionInput) {
     setWorkspace(null);
     setSessionExpired(false);
     setProjects(null);
-    input.onResetHistory(null);
+    input.onResetHistory(null, preserveUrl);
     return generation;
   }
 
@@ -164,6 +175,11 @@ export function useWorkspaceSession(input: SessionInput) {
       return { scope, session: projection };
     } catch (error) {
       if (isCurrent()) {
+        if (
+          error instanceof ApiFailure &&
+          error.code === 'WORKSPACE_SESSION_EXPIRED'
+        )
+          setSessionExpired(true);
         if (!input.scopeRef.current)
           retryTargetRef.current = {
             kind: 'project',
@@ -171,7 +187,12 @@ export function useWorkspaceSession(input: SessionInput) {
             metadata,
             contexts,
           };
-        reportWorkspaceError(errorMessage(error), !input.scopeRef.current);
+        reportWorkspaceError(
+          errorMessage(error),
+          !input.scopeRef.current ||
+            (error instanceof ApiFailure &&
+              error.code === 'WORKSPACE_SESSION_EXPIRED'),
+        );
       }
       return null;
     }
@@ -202,42 +223,11 @@ export function useWorkspaceSession(input: SessionInput) {
           },
         });
       rememberWorkspaceScan(metadata.scanId);
+      lastScanIdRef.current = metadata.scanId;
       retryTargetRef.current = null;
       setWorkspace(metadata);
       setProjects(result);
-      const ready = result.items.filter(
-        (item) => item.status === 'ready' && item.snapshotId !== null,
-      );
-      // Prefer the shallowest explicit tsconfig context over nested sub-projects,
-      // while never letting the fallback Default context override a real tsconfig
-      // or overriding an explicit backendInitial Default context.
-      const depthOf = (label: string) => label.split('/').length;
-      const isDefaultContext = (label: string) =>
-        label.startsWith('Default context');
-      const explicitConfigs = ready.filter(
-        (item) => !isDefaultContext(item.label),
-      );
-      const shallowestExplicit = explicitConfigs.reduce<
-        (typeof ready)[number] | undefined
-      >(
-        (best, item) =>
-          !best || depthOf(item.label) < depthOf(best.label) ? item : best,
-        undefined,
-      );
-      const backendInitial = ready.find(
-        (item) => item.id === result.initialProjectId,
-      );
-      const initial =
-        (preferredProjectId
-          ? ready.find((item) => item.id === preferredProjectId)
-          : undefined) ??
-        (backendInitial &&
-        (!shallowestExplicit ||
-          isDefaultContext(backendInitial.label) ||
-          depthOf(backendInitial.label) <= depthOf(shallowestExplicit.label))
-          ? backendInitial
-          : shallowestExplicit) ??
-        ready[0];
+      const initial = selectInitialProject(result, preferredProjectId);
       if (!initial) {
         reportWorkspaceError(
           'This scan has no ready project context. Failed and unsupported contexts remain listed with their diagnostics.',
@@ -265,10 +255,16 @@ export function useWorkspaceSession(input: SessionInput) {
       }
     } catch (error) {
       if (generation === workspaceGeneration.current) {
+        if (
+          error instanceof ApiFailure &&
+          error.code === 'WORKSPACE_SESSION_EXPIRED'
+        )
+          setSessionExpired(true);
         retryTargetRef.current = {
           kind: 'contexts',
           metadata,
           preferredProjectId,
+          deepSymbol,
         };
         reportWorkspaceError(errorMessage(error), true);
       }
@@ -286,29 +282,12 @@ export function useWorkspaceSession(input: SessionInput) {
         const repositoryResult = await readRepositories();
         if (!isCurrent()) return;
         setRepositories(repositoryResult.items);
-        const params = new URLSearchParams(window.location.search);
-        const deepScanId = params.get('scanId');
-        const deepProjectId = params.get('projectId');
-        const rawSymbolId = params.get('symbolId');
-        const rawView = params.get('view');
-        const deepView: NavigationEntry['view'] =
-          rawView === 'trace' ||
-          rawView === 'paths' ||
-          rawView === 'tests' ||
-          rawView === 'notes'
-            ? rawView
-            : 'source';
-        const deepSymbol =
-          rawSymbolId && /^[a-z0-9:_-]{3,128}$/i.test(rawSymbolId)
-            ? { id: rawSymbolId, view: deepView }
-            : null;
-        const validDeepScanId =
-          deepScanId &&
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            deepScanId,
-          )
-            ? deepScanId
-            : null;
+        const {
+          deepScanId: validDeepScanId,
+          deepProjectId,
+          deepSymbol,
+        } = parseWorkspaceDeepLink(window.location.search);
+        const keepUrl = Boolean(validDeepScanId || deepSymbol);
         try {
           const recovered = await readWorkspaceMetadata();
           if (!isCurrent()) return;
@@ -319,7 +298,7 @@ export function useWorkspaceSession(input: SessionInput) {
             setSelectedRepositoryId(recovered.workspace.repositoryId);
             await loadProjectContexts(
               recovered.workspace,
-              resetWorkspace(),
+              resetWorkspace(keepUrl),
               deepProjectId,
               deepSymbol,
             );
@@ -345,7 +324,7 @@ export function useWorkspaceSession(input: SessionInput) {
             setSelectedRepositoryId(opened.workspace.repositoryId);
             await loadProjectContexts(
               opened.workspace,
-              resetWorkspace(),
+              resetWorkspace(keepUrl),
               deepProjectId,
               deepSymbol,
             );
@@ -371,7 +350,10 @@ export function useWorkspaceSession(input: SessionInput) {
 
   async function chooseRepository(id: string) {
     const generation = resetWorkspace();
-    if (!id) rememberWorkspaceScan(null);
+    if (!id) {
+      rememberWorkspaceScan(null);
+      lastScanIdRef.current = null;
+    }
     setSelectedRepositoryId(id);
     const repository = repositories.find((item) => item.id === id);
     if (!repository) return;
@@ -402,7 +384,33 @@ export function useWorkspaceSession(input: SessionInput) {
     }
   }
 
+  async function reconnectSession() {
+    const scanId = workspace?.scanId ?? lastScanIdRef.current;
+    if (!scanId) {
+      setInitializationRetryVersion((version) => version + 1);
+      return;
+    }
+    const previous = workspace;
+    const preferredProject = selectedProjectId || null;
+    const generation = resetWorkspace(true);
+    try {
+      const opened = await openScan(scanId);
+      if (generation !== workspaceGeneration.current) return;
+      await loadProjectContexts(opened.workspace, generation, preferredProject);
+    } catch (error) {
+      if (generation === workspaceGeneration.current) {
+        if (previous) setWorkspace(previous);
+        setSessionExpired(true);
+        reportWorkspaceError(errorMessage(error), true);
+      }
+    }
+  }
+
   async function retryWorkspace() {
+    if (sessionExpired && (workspace?.scanId || lastScanIdRef.current)) {
+      await reconnectSession();
+      return;
+    }
     const target = retryTargetRef.current;
     if (target?.kind === 'project') {
       await selectProject(
@@ -418,6 +426,7 @@ export function useWorkspaceSession(input: SessionInput) {
         target.metadata,
         workspaceGeneration.current,
         target.preferredProjectId,
+        target.deepSymbol,
       );
       return;
     }
@@ -449,6 +458,7 @@ export function useWorkspaceSession(input: SessionInput) {
     resetProject,
     selectProject,
     chooseRepository,
+    reconnectSession,
     retryWorkspace,
   };
 }

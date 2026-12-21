@@ -3223,11 +3223,6 @@ pre {
   text-overflow: ellipsis;
 }
 
-.status-expired {
-  color: var(--ct-warning);
-  font-weight: 600;
-}
-
 .status-btn {
   min-height: 22px;
   padding: 1px 8px;
@@ -3241,6 +3236,18 @@ pre {
 
 .status-btn:hover:not(:disabled) {
   color: var(--ct-ink);
+}
+
+.status-expired,
+.status-btn.status-expired {
+  color: var(--ct-warning);
+  border-color: var(--ct-warning);
+  font-weight: 600;
+}
+
+.status-btn.status-expired:hover:not(:disabled) {
+  color: var(--ct-warning);
+  border-color: var(--ct-warning);
 }
 
 .theme-switcher {

@@ -41,6 +41,14 @@ export function useProjectionState({
   >(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [declarationEvidence, setDeclarationEvidence] = useState<
+    EvidenceProjection['items'][number] | null
+  >(null);
+  const [declarationEvidenceLoading, setDeclarationEvidenceLoading] =
+    useState(false);
+  const [declarationEvidenceError, setDeclarationEvidenceError] = useState<
+    string | null
+  >(null);
   const [relationKinds, setRelationKinds] = useState<
     ('calls' | 'references')[]
   >(['calls']);
@@ -64,15 +72,18 @@ export function useProjectionState({
 
   const graphGeneration = useRef(0);
   const evidenceGeneration = useRef(0);
+  const declarationGeneration = useRef(0);
   const contextSearchGeneration = useRef(0);
   const requestedEvidenceId = useRef<string | null>(null);
 
   function invalidateProjectionReads() {
     ++graphGeneration.current;
     ++evidenceGeneration.current;
+    ++declarationGeneration.current;
     ++contextSearchGeneration.current;
     setGraphLoading(false);
     setEvidenceLoading(false);
+    setDeclarationEvidenceLoading(false);
     setContextSearchLoading(false);
   }
 
@@ -92,6 +103,8 @@ export function useProjectionState({
     setGraphError(null);
     setEvidence(null);
     setEvidenceError(null);
+    setDeclarationEvidence(null);
+    setDeclarationEvidenceError(null);
     setSelectedRelationId(null);
     setContextCandidates([]);
     setContextSearchMessage(null);
@@ -124,6 +137,12 @@ export function useProjectionState({
       setEvidence(null);
       setEvidenceLoading(false);
       setEvidenceError(null);
+      if (!options?.preserveDeclarationEvidence) {
+        ++declarationGeneration.current;
+        setDeclarationEvidence(null);
+        setDeclarationEvidenceLoading(false);
+        setDeclarationEvidenceError(null);
+      }
     }
     try {
       const projection = await readGraph(
@@ -150,31 +169,69 @@ export function useProjectionState({
     }
   }
 
+  async function loadDeclarationEvidence(id: string, scope: Scope) {
+    const generation = ++declarationGeneration.current;
+    setDeclarationEvidenceLoading(true);
+    setDeclarationEvidenceError(null);
+    setDeclarationEvidence(null);
+    try {
+      const item = await readEvidence(id, scope);
+      if (
+        generation !== declarationGeneration.current ||
+        scopeRef.current?.projectId !== scope.projectId ||
+        scopeRef.current?.snapshotId !== scope.snapshotId
+      )
+        return;
+      setDeclarationEvidence(item);
+    } catch (error) {
+      if (generation === declarationGeneration.current)
+        setDeclarationEvidenceError(errorMessage(error));
+    } finally {
+      if (generation === declarationGeneration.current)
+        setDeclarationEvidenceLoading(false);
+    }
+  }
+
   async function loadEvidence(
     id: string,
     scope: Scope,
     relationId: string | null = null,
+    isDeclaration = false,
   ) {
     const generation = ++evidenceGeneration.current;
+    const declGen = isDeclaration ? ++declarationGeneration.current : null;
     requestedEvidenceId.current = id;
     setEvidenceLoading(true);
     setEvidenceError(null);
     setSelectedRelationId(relationId);
     setEvidence(null);
+    if (declGen !== null) {
+      setDeclarationEvidenceLoading(true);
+      setDeclarationEvidenceError(null);
+      setDeclarationEvidence(null);
+    }
     try {
       const item = await readEvidence(id, scope);
+      const sameScope =
+        scopeRef.current?.projectId === scope.projectId &&
+        scopeRef.current?.snapshotId === scope.snapshotId;
+      if (sameScope && generation === evidenceGeneration.current)
+        setEvidence(item);
       if (
-        generation !== evidenceGeneration.current ||
-        scopeRef.current?.projectId !== scope.projectId ||
-        scopeRef.current?.snapshotId !== scope.snapshotId
+        sameScope &&
+        declGen !== null &&
+        declGen === declarationGeneration.current
       )
-        return;
-      setEvidence(item);
+        setDeclarationEvidence(item);
     } catch (error) {
-      if (generation === evidenceGeneration.current)
-        setEvidenceError(errorMessage(error));
+      const message = errorMessage(error);
+      if (generation === evidenceGeneration.current) setEvidenceError(message);
+      if (declGen !== null && declGen === declarationGeneration.current)
+        setDeclarationEvidenceError(message);
     } finally {
       if (generation === evidenceGeneration.current) setEvidenceLoading(false);
+      if (declGen !== null && declGen === declarationGeneration.current)
+        setDeclarationEvidenceLoading(false);
     }
   }
 
@@ -252,13 +309,17 @@ export function useProjectionState({
   function retryEvidence() {
     const scope = scopeRef.current;
     const id = requestedEvidenceId.current;
-    if (scope && id) void loadEvidence(id, scope, selectedRelationId);
+    if (scope && id) {
+      const isDecl =
+        selectedRelationId === null && selected?.declarationEvidenceId === id;
+      void loadEvidence(id, scope, selectedRelationId, isDecl);
+    }
   }
 
   function readDeclarationEvidence() {
     const scope = scopeRef.current;
     if (scope && selected?.snapshotId === scope.snapshotId)
-      void loadEvidence(selected.declarationEvidenceId, scope);
+      void loadEvidence(selected.declarationEvidenceId, scope, null, true);
   }
 
   function chooseView(view: NavigationEntry['view']) {
@@ -293,6 +354,10 @@ export function useProjectionState({
     evidenceLoading,
     evidenceError,
     evidenceRole,
+    declarationEvidence,
+    setDeclarationEvidence,
+    declarationEvidenceLoading,
+    declarationEvidenceError,
     relationKinds,
     setRelationKinds,
     direction,
@@ -312,6 +377,7 @@ export function useProjectionState({
     clearSelection,
     loadGraph,
     loadEvidence,
+    loadDeclarationEvidence,
     findMatchingContexts,
     retryGraph,
     retryEvidence,

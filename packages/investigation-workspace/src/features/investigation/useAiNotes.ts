@@ -43,6 +43,7 @@ export function useAiNotes(input: Input) {
 
   const requestGen = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const aiStatusPromiseRef = useRef<Promise<AiStatusResponse> | null>(null);
 
   const abortInFlight = useCallback(() => {
     abortRef.current?.abort();
@@ -51,14 +52,23 @@ export function useAiNotes(input: Input) {
 
   useEffect(() => {
     let active = true;
-    void readAiStatus().then((status) => {
+    const promise = readAiStatus().then((status) => {
       if (active) setAiStatus(status);
+      return status;
     });
+    aiStatusPromiseRef.current = promise;
     return () => {
       active = false;
       abortInFlight();
     };
   }, [abortInFlight]);
+
+  const waitForAiStatus = useCallback(async (): Promise<AiStatusResponse> => {
+    if (aiStatusPromiseRef.current) return aiStatusPromiseRef.current;
+    const promise = readAiStatus();
+    aiStatusPromiseRef.current = promise;
+    return promise;
+  }, []);
 
   useEffect(() => {
     ++requestGen.current;
@@ -303,6 +313,7 @@ export function useAiNotes(input: Input) {
 
   return {
     aiStatus,
+    waitForAiStatus,
     task,
     onTaskChange: chooseTask,
     pathTarget,

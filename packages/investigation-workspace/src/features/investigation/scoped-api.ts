@@ -135,6 +135,75 @@ export function resolveFileProjectId(
   return fileProjectIds.find(isReady);
 }
 
+export function selectInitialProject(
+  result: ProjectContexts,
+  preferredProjectId?: string | null,
+) {
+  const ready = result.items.filter(
+    (item) => item.status === 'ready' && item.snapshotId !== null,
+  );
+  // Prefer the shallowest explicit tsconfig context over nested sub-projects,
+  // while never letting the fallback Default context override a real tsconfig
+  // or overriding an explicit backendInitial Default context.
+  const depthOf = (label: string) => label.split('/').length;
+  const isDefaultContext = (label: string) =>
+    label.startsWith('Default context');
+  const explicitConfigs = ready.filter((item) => !isDefaultContext(item.label));
+  const shallowestExplicit = explicitConfigs.reduce<
+    (typeof ready)[number] | undefined
+  >(
+    (best, item) =>
+      !best || depthOf(item.label) < depthOf(best.label) ? item : best,
+    undefined,
+  );
+  const backendInitial = ready.find(
+    (item) => item.id === result.initialProjectId,
+  );
+  return (
+    (preferredProjectId
+      ? ready.find((item) => item.id === preferredProjectId)
+      : undefined) ??
+    (backendInitial &&
+    (!shallowestExplicit ||
+      isDefaultContext(backendInitial.label) ||
+      depthOf(backendInitial.label) <= depthOf(shallowestExplicit.label))
+      ? backendInitial
+      : shallowestExplicit) ??
+    ready[0]
+  );
+}
+
+export function parseWorkspaceDeepLink(search: string): {
+  deepScanId: string | null;
+  deepProjectId: string | null;
+  deepSymbol: { id: string; view: NavigationEntry['view'] } | null;
+} {
+  const params = new URLSearchParams(search);
+  const rawScanId = params.get('scanId');
+  const deepProjectId = params.get('projectId');
+  const rawSymbolId = params.get('symbolId');
+  const rawView = params.get('view');
+  const deepView: NavigationEntry['view'] =
+    rawView === 'trace' ||
+    rawView === 'paths' ||
+    rawView === 'tests' ||
+    rawView === 'notes'
+      ? rawView
+      : 'source';
+  const deepSymbol =
+    rawSymbolId && /^[a-z0-9:_-]{3,128}$/i.test(rawSymbolId)
+      ? { id: rawSymbolId, view: deepView }
+      : null;
+  const deepScanId =
+    rawScanId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      rawScanId,
+    )
+      ? rawScanId
+      : null;
+  return { deepScanId, deepProjectId, deepSymbol };
+}
+
 export async function readSession(scope: Scope): Promise<SessionProjection> {
   return unwrapScoped(
     await readViewer<ApiResponse<SessionProjection>>(scope.scanId, 'session', {
