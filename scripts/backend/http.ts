@@ -36,7 +36,7 @@ const MAX_CONNECTIONS = 64;
 const REQUEST_TIMEOUT_MS = 30_000;
 const HEADERS_TIMEOUT_MS = 10_000;
 const queryInventory = z.strictObject({
-  offset: z.number().int().min(0).max(1256).default(0),
+  offset: z.number().int().min(0).max(1512).default(0),
 });
 export function makeApi(
   db: Database,

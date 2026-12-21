@@ -34,7 +34,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL migration integrity', () => {
       )`);
       const migrations = await readMigrations();
       expect(migrations.map((migration) => migration.version)).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
       ]);
       for (const migration of migrations.slice(0, 4))
         await db.begin(async (transaction) => {
@@ -79,7 +79,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL migration integrity', () => {
         ON codethread.schema_migration`);
       await db.unsafe(`DROP FUNCTION codethread.test_fail_v5_record()`);
       await expect(applyMigrations(db)).resolves.toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
       ]);
       await expect(assertMigrations(db)).resolves.toBeUndefined();
       await db`UPDATE codethread.schema_migration
@@ -90,6 +90,32 @@ describe.skipIf(!databaseUrl)('PostgreSQL migration integrity', () => {
       await expect(applyMigrations(db)).rejects.toThrow(
         'Applied migration 3 does not match this build',
       );
+
+      // H-02: BEFORE INSERT integrity guards reject bypassing staging/queued lifecycle states
+      const repoId = randomUUID();
+      const zeroHash = '0'.repeat(64);
+      await db`INSERT INTO codethread.repository(id,local_locator)
+        VALUES(${repoId},'/tmp/guard')`;
+      await expect(
+        db`INSERT INTO codethread.repository_snapshot(
+          id,repository_id,source_fingerprint,analyzer_version,analyzer_build_hash,
+          configuration_hash,state,coverage,facts_json,published_at
+        ) VALUES(
+          ${randomUUID()},${repoId},${zeroHash},'test-v1',${zeroHash},
+          ${zeroHash},'published','complete','{}'::jsonb,now()
+        )`,
+      ).rejects.toThrow(/staging/i);
+      await expect(
+        db`INSERT INTO codethread.scan_job(
+          id,repository_id,generation,idempotency_key,request_hash,
+          revision_selector,configuration_hash,analyzer_version,analyzer_build_hash,
+          state,attempt
+        ) VALUES(
+          ${randomUUID()},${repoId},1,'guard-key',${zeroHash},
+          'HEAD',${zeroHash},'test-v1',${zeroHash},
+          'succeeded',1
+        )`,
+      ).rejects.toThrow(/queued/i);
     } finally {
       await db?.end({ timeout: 5 });
       await admin

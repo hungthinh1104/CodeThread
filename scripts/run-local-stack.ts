@@ -295,10 +295,17 @@ function runCommand(
 async function stopChild(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   child.kill('SIGTERM');
+  const timerAbort = new AbortController();
   const exited = new Promise<void>((resolveExit) => {
-    child.once('exit', () => resolveExit());
+    child.once('exit', () => {
+      timerAbort.abort();
+      resolveExit();
+    });
   });
-  await Promise.race([exited, delay(5_000)]);
+  await Promise.race([
+    exited,
+    delay(5_000, undefined, { signal: timerAbort.signal }).catch(() => {}),
+  ]);
   if (child.exitCode === null && child.signalCode === null)
     child.kill('SIGKILL');
 }
@@ -360,6 +367,7 @@ async function main(): Promise<void> {
 
   let workspace: ChildProcess | undefined;
   let shuttingDown = false;
+  let startupComplete = false;
   const lifecycleAbort = new AbortController();
   const shutdown = async (exitCode = 0) => {
     if (shuttingDown) return;
@@ -372,8 +380,26 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => void shutdown(0));
   process.once('SIGTERM', () => void shutdown(0));
 
+  backend.once('error', (error) => {
+    if (!shuttingDown) {
+      console.error(`Backend process failed to start: ${error.message}`);
+      void shutdown(1);
+    }
+  });
+  backend.once('exit', (code) => {
+    if (startupComplete && !shuttingDown) {
+      console.error(`Backend exited unexpectedly with code ${code}.`);
+      void shutdown(code && code !== 0 ? code : 1);
+    }
+  });
+
   try {
     const startup = await waitForBackendReady(apiOrigin, token, backend);
+    if (backend.exitCode !== null || backend.signalCode !== null) {
+      throw new Error(
+        `Backend exited before workspace startup (code=${backend.exitCode ?? 'signal'}).`,
+      );
+    }
     const nextBin = resolve(workspaceDir, 'node_modules/next/dist/bin/next');
     workspace = spawn(
       process.execPath,
@@ -397,6 +423,28 @@ async function main(): Promise<void> {
         stdio: 'inherit',
       },
     );
+    workspace.once('error', (error) => {
+      if (!shuttingDown) {
+        console.error(`Workspace process failed to start: ${error.message}`);
+        void shutdown(1);
+      }
+    });
+    workspace.once('exit', (code) => {
+      if (!shuttingDown) {
+        console.error(`Workspace exited unexpectedly with code ${code}.`);
+        void shutdown(code && code !== 0 ? code : 1);
+      }
+    });
+    startupComplete = true;
+    if (backend.exitCode !== null || backend.signalCode !== null) {
+      console.error(
+        `Backend exited unexpectedly with code ${backend.exitCode}.`,
+      );
+      await shutdown(
+        backend.exitCode && backend.exitCode !== 0 ? backend.exitCode : 1,
+      );
+      return;
+    }
     if (startup.degraded) {
       console.warn(
         `CodeThread local stack started in degraded mode (worker unavailable; API and database ready): workspace=${webOrigin} api=${apiOrigin} mode=${options.mode}`,
@@ -416,18 +464,6 @@ async function main(): Promise<void> {
         `CodeThread local stack ready: workspace=${webOrigin} api=${apiOrigin} mode=${options.mode}`,
       );
     }
-    backend.once('exit', (code) => {
-      if (!shuttingDown) {
-        console.error(`Backend exited unexpectedly with code ${code}.`);
-        void shutdown(code ?? 1);
-      }
-    });
-    workspace.once('exit', (code) => {
-      if (!shuttingDown) {
-        console.error(`Workspace exited unexpectedly with code ${code}.`);
-        void shutdown(code ?? 1);
-      }
-    });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     await shutdown(1);

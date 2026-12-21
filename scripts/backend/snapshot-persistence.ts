@@ -56,7 +56,13 @@ export async function loadSnapshotContentsInTransaction(
     throw new Error('Stored snapshot file count differs from immutable facts');
   const bytes = new Map<
     string,
-    { path: string; bytes: Uint8Array; text: string }
+    {
+      path: string;
+      contentHash: string;
+      bytes: Uint8Array;
+      text: string;
+      positions?: ReturnType<typeof createSourcePositionIndex>;
+    }
   >();
   for (const f of files) {
     if (!f.bytes)
@@ -71,6 +77,7 @@ export async function loadSnapshotContentsInTransaction(
       throw new Error(`Stored source object integrity mismatch for ${f.path}`);
     bytes.set(f.id as string, {
       path: f.path as string,
+      contentHash: f.content_hash as string,
       bytes: raw,
       text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
         raw,
@@ -101,9 +108,10 @@ export async function loadSnapshotContentsInTransaction(
       if (!evidence) return unavailable('EVIDENCE_NOT_FOUND');
       const file = bytes.get(evidence.fileId);
       if (!file) return unavailable('SOURCE_UNAVAILABLE');
-      if (hashSourceBytes(file.bytes) !== evidence.contentHash)
+      if (file.contentHash !== evidence.contentHash)
         return unavailable('HASH_MISMATCH');
-      if (!createSourcePositionIndex(file.text).validateRange(evidence.range))
+      file.positions ??= createSourcePositionIndex(file.text);
+      if (!file.positions.validateRange(evidence.range))
         return unavailable('SOURCE_UNAVAILABLE');
       if (evidence.range.end.offset - evidence.range.start.offset > 65536)
         return unavailable('EVIDENCE_TOO_LARGE');

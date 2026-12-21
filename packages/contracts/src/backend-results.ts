@@ -131,7 +131,7 @@ const filesSchema = z.strictObject({
   items: z
     .array(
       z.strictObject({
-        path: z.string().min(1).max(1024),
+        path: snapshotPathSchema,
         content_hash: z.string().regex(/^[0-9a-f]{64}$/),
         git_blob_oid: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
         git_mode: z.enum(['100644', '100755']),
@@ -139,7 +139,7 @@ const filesSchema = z.strictObject({
     )
     .max(50),
   total: z.number().int().nonnegative(),
-  nextOffset: z.number().int().min(0).max(1256).nullable(),
+  nextOffset: z.number().int().min(0).max(1512).nullable(),
 });
 const viewerSchema = z.strictObject({
   url: z.url(),
@@ -149,14 +149,24 @@ const cancelSchema = z.strictObject({
   id: idSchema,
   state: z.literal('cancelled'),
 });
-export const backendFileContentResponseSchema = z.strictObject({
-  snapshotId: idSchema,
-  filePath: snapshotPathSchema,
-  contentHash: hashSchema,
-  byteLength: z.number().int().min(0).max(262144),
-  lineCount: z.number().int().min(1),
-  text: z.string(),
-});
+export const backendFileContentResponseSchema = z
+  .strictObject({
+    snapshotId: idSchema,
+    filePath: snapshotPathSchema,
+    contentHash: hashSchema,
+    byteLength: z.number().int().min(0).max(262144),
+    lineCount: z.number().int().min(1),
+    text: z.string().max(262144),
+  })
+  .superRefine((value, context) => {
+    if (new TextEncoder().encode(value.text).byteLength !== value.byteLength) {
+      context.addIssue({
+        code: 'custom',
+        path: ['byteLength'],
+        message: 'File content byteLength must match UTF-8 length of text.',
+      });
+    }
+  });
 export type BackendFileContentResponse = z.infer<
   typeof backendFileContentResponseSchema
 >;

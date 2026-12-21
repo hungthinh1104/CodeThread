@@ -26,6 +26,21 @@ function assertSubset(
 }
 
 /** Validates an AI synthesis response against its originating snapshot packet. */
+function sameContext(
+  actual: ReturnType<typeof responseContextFor>,
+  expected: ReturnType<typeof responseContextFor>,
+): boolean {
+  const actualReasons = [...actual.truncationReasons].sort();
+  const expectedReasons = [...expected.truncationReasons].sort();
+  return (
+    actual.truncated === expected.truncated &&
+    actual.redactedExcerpts === expected.redactedExcerpts &&
+    actualReasons.length === expectedReasons.length &&
+    actualReasons.every((reason, idx) => reason === expectedReasons[idx]) &&
+    JSON.stringify(actual.omitted) === JSON.stringify(expected.omitted)
+  );
+}
+
 export function parseAiSynthesisResult(
   request: AiSynthesizeRequest,
   response: unknown,
@@ -53,8 +68,11 @@ export function parseAiSynthesisResult(
           message: 'AI synthesis root symbol does not match request packet',
         });
       }
+      const relationById = new Map(
+        packet.relations.map((item) => [item.id, item] as const),
+      );
       const expectedContext = responseContextFor(packet);
-      if (JSON.stringify(value.context) !== JSON.stringify(expectedContext)) {
+      if (!sameContext(value.context, expectedContext)) {
         context.addIssue({
           code: 'custom',
           path: ['context'],
@@ -112,6 +130,46 @@ export function parseAiSynthesisResult(
           'Diagnostic ID',
           context,
         );
+        const citedRels = claim.relationIds
+          .map((id) => relationById.get(id))
+          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+        if (
+          claim.assertedRelation === 'exact_call' &&
+          (citedRels.length === 0 ||
+            citedRels.some(
+              (rel) => rel.resolution !== 'exact' || rel.kind !== 'calls',
+            ))
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['claims', index, 'assertedRelation'],
+            message: 'exact_call claim must cite only exact calls relations',
+          });
+        } else if (
+          claim.assertedRelation === 'exact_reference' &&
+          (citedRels.length === 0 ||
+            citedRels.some(
+              (rel) => rel.resolution !== 'exact' || rel.kind !== 'references',
+            ))
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['claims', index, 'assertedRelation'],
+            message:
+              'exact_reference claim must cite only exact references relations',
+          });
+        } else if (
+          claim.assertedRelation === 'non_exact' &&
+          (citedRels.length === 0 ||
+            citedRels.every((rel) => rel.resolution === 'exact'))
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['claims', index, 'assertedRelation'],
+            message:
+              'non_exact claim must cite at least one non-exact relation',
+          });
+        }
       });
       value.nextSteps.forEach((step, index) => {
         if (!symbolIds.has(step.symbolId)) {

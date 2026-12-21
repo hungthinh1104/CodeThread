@@ -65,6 +65,10 @@ export function sourceEvidence(
     }
     const actual = result.evidence;
     if (
+      !actual ||
+      typeof actual !== 'object' ||
+      !actual.extractor ||
+      !actual.range ||
       actual.id !== expected.id ||
       actual.snapshotId !== expected.snapshotId ||
       actual.fileId !== expected.fileId ||

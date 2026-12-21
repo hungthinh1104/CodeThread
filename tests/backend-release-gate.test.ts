@@ -511,10 +511,13 @@ describe.skipIf(!databaseUrl)('backend release gate with PostgreSQL', () => {
       await f.db`UPDATE codethread.repository SET desired_generation=2 WHERE id=${repo.id}`;
       await f.db`INSERT INTO codethread.scan_job
         (id,repository_id,generation,idempotency_key,request_hash,revision_selector,
-         configuration_hash,analyzer_version,analyzer_build_hash,state,attempt,
-         git_object_format,git_commit_oid,git_tree_oid)
+         configuration_hash,analyzer_version,analyzer_build_hash,state)
         VALUES (${id},${repo.id},2,${key},${request},'HEAD',${original.configuration_hash},
-          ${original.analyzer_version},${oldBuild},'running',1,'sha1',${f.commit},${f.tree})`;
+          ${original.analyzer_version},${oldBuild},'queued')`;
+      await f.db`UPDATE codethread.scan_job SET state='running', attempt=1 WHERE id=${id}`;
+      await f.db`UPDATE codethread.scan_job
+        SET git_object_format='sha1', git_commit_oid=${f.commit}, git_tree_oid=${f.tree}
+        WHERE id=${id}`;
       expect(await service.accept(repo.id, 'HEAD', key)).toMatchObject({
         id,
         reused: true,

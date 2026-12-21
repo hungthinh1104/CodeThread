@@ -34,6 +34,20 @@ import {
   paginateWithLinkBudget,
 } from './test-pagination.js';
 
+function compareTestLink(
+  context: InvestigationContext,
+  left: TestCodeLink,
+  right: TestCodeLink,
+): number {
+  const leftEv = context.evidence.get(left.siteEvidenceId);
+  const rightEv = context.evidence.get(right.siteEvidenceId);
+  if (leftEv && rightEv) {
+    const order = context.compareEvidence(leftEv, rightEv);
+    if (order !== 0) return order;
+  }
+  return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
+}
+
 function admitBudget(
   evidenceIds: Set<string>,
   diagnosticIds: Set<string>,
@@ -242,29 +256,43 @@ export function getTestTrace(
   const allSteps = (context.facts.testSteps ?? [])
     .filter((step) => step.testId === test.id)
     .sort((a, b) => a.syntaxOrdinal - b.syntaxOrdinal);
+  const stepById = new Map(allSteps.map((step) => [step.id, step]));
   const steps: TestStep[] = [];
+  const admittedStepIds = new Set<string>();
   for (const step of allSteps) {
-    if (steps.length >= request.stepLimit) {
+    if (admittedStepIds.has(step.id)) continue;
+    const chain: TestStep[] = [];
+    let cursor: TestStep | undefined = step;
+    while (cursor && !admittedStepIds.has(cursor.id)) {
+      chain.push(cursor);
+      cursor = cursor.parentStepId
+        ? stepById.get(cursor.parentStepId)
+        : undefined;
+    }
+    chain.reverse();
+    if (steps.length + chain.length > request.stepLimit) {
       state.truncated = true;
       break;
     }
-    if (
-      !admitBudget(
-        state.evidenceIds,
-        state.diagnosticIds,
-        [step.sourceEvidenceId, ...step.evidenceIds],
-        [],
-      )
-    ) {
+    const reqEv = chain.flatMap((item) => [
+      item.sourceEvidenceId,
+      ...item.evidenceIds,
+    ]);
+    if (!admitBudget(state.evidenceIds, state.diagnosticIds, reqEv, [])) {
       state.truncated = true;
       break;
     }
-    steps.push(step);
+    for (const item of chain) {
+      steps.push(item);
+      admittedStepIds.add(item.id);
+    }
   }
-  const stepIds = new Set(steps.map((step) => step.id));
-  const candidateLinks = (context.facts.testLinks ?? []).filter(
-    (link) => link.testId === test.id && stepIds.has(link.stepId),
-  );
+  steps.sort((a, b) => a.syntaxOrdinal - b.syntaxOrdinal);
+  const candidateLinks = (context.facts.testLinks ?? [])
+    .filter(
+      (link) => link.testId === test.id && admittedStepIds.has(link.stepId),
+    )
+    .sort((a, b) => compareTestLink(context, a, b));
   admitTestLinks(state, candidateLinks);
   admitDownstreamCalls(state);
 
@@ -325,7 +353,7 @@ export function relatedProductionSymbols(
   const items = [...bySymbol.entries()]
     .map(([symbolId, links]) => ({
       symbol: context.symbols.get(symbolId)!,
-      links,
+      links: links.sort((a, b) => compareTestLink(context, a, b)),
     }))
     .filter((item) => item.symbol !== undefined)
     .sort((a, b) =>
@@ -397,7 +425,10 @@ export function findTestsForSymbol(
     else byTest.set(link.testId, [link]);
   }
   const items = [...byTest.entries()]
-    .map(([testId, links]) => ({ test: testMap.get(testId)!, links }))
+    .map(([testId, links]) => ({
+      test: testMap.get(testId)!,
+      links: links.sort((a, b) => compareTestLink(context, a, b)),
+    }))
     .filter((item) => item.test !== undefined)
     .sort((a, b) =>
       comparePosition(

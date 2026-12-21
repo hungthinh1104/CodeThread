@@ -1,101 +1,22 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { access, readdir, realpath } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { resolveGitExecutable } from './process.ts';
+import {
+  assertPublicRemoteHost,
+  sanitizeGitErrorDetail,
+  validateGitRemoteUrl,
+} from './remote-url.ts';
 import { GitSourceError } from './types.ts';
+
+export { validateGitRemoteUrl } from './remote-url.ts';
 
 const DEFAULT_REMOTE_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 256 * 1024;
+const KILL_ESCALATION_MS = 1_500;
+const KILL_SETTLE_CAP_MS = 3_000;
 const HOOKS_DISABLED_PATH = process.platform === 'win32' ? 'NUL' : '/dev/null';
-
-function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    host === '::'
-  )
-    return true;
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    )
-      return true;
-  }
-  if (
-    host.startsWith('fc') ||
-    host.startsWith('fd') ||
-    host.startsWith('fe80:') ||
-    host.startsWith('::ffff:127.') ||
-    host.startsWith('::ffff:10.') ||
-    host.startsWith('::ffff:192.168.') ||
-    host.startsWith('::ffff:169.254.')
-  )
-    return true;
-  return false;
-}
-
-export function validateGitRemoteUrl(raw: string): URL {
-  const trimmed = raw.trim();
-  if (
-    !trimmed ||
-    trimmed.length > 2048 ||
-    trimmed.startsWith('-') ||
-    /[\s\p{Cc}]/u.test(trimmed)
-  ) {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Remote Git URL must be a valid HTTPS URL without whitespace or option prefixes.',
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Remote Git URL is not a valid URL.',
-    );
-  }
-  if (parsed.protocol !== 'https:') {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Only HTTPS remote Git URLs are permitted.',
-    );
-  }
-  if (parsed.username || parsed.password) {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Embedded credentials in remote Git URLs are not permitted.',
-    );
-  }
-  if (!parsed.hostname || isPrivateOrLoopbackHost(parsed.hostname)) {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Loopback and private-network remote Git hosts are not permitted.',
-    );
-  }
-  const segments = parsed.pathname.split('/').filter(Boolean);
-  if (segments.length === 0) {
-    throw new GitSourceError(
-      'INVALID_REPOSITORY',
-      'Remote Git URL must include a repository path.',
-    );
-  }
-  return parsed;
-}
 
 export function sanitizeCloneDirectoryName(
   remoteUrl: URL,
@@ -157,6 +78,7 @@ function runRemoteGit(
   cwd: string,
   timeoutMs: number,
   signal?: AbortSignal,
+  redactPaths: readonly string[] = [],
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
     if (signal?.aborted) {
@@ -174,10 +96,16 @@ function runRemoteGit(
     let stdoutLen = 0;
     let stderrLen = 0;
     let settled = false;
+    let pendingErr: GitSourceError | null = null;
+    let escalationTimer: ReturnType<typeof setTimeout> | undefined;
+    let settleCapTimer: ReturnType<typeof setTimeout> | undefined;
+
     const finish = (err?: unknown) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (escalationTimer) clearTimeout(escalationTimer);
+      if (settleCapTimer) clearTimeout(settleCapTimer);
       signal?.removeEventListener('abort', onAbort);
       if (err) reject(err);
       else
@@ -186,14 +114,36 @@ function runRemoteGit(
           stderr: Buffer.concat(stderrChunks).toString('utf8').trim(),
         });
     };
+    const terminateAndSettle = (error: GitSourceError) => {
+      if (settled || pendingErr) return;
+      pendingErr = error;
+      clearTimeout(timer);
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // Process already exited.
+      }
+      escalationTimer = setTimeout(() => {
+        if (!settled && child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // Ignore kill race.
+          }
+        }
+      }, KILL_ESCALATION_MS);
+      settleCapTimer = setTimeout(() => {
+        finish(error);
+      }, KILL_SETTLE_CAP_MS);
+    };
     const onAbort = () => {
-      child.kill('SIGTERM');
-      finish(new GitSourceError('CANCELLED', 'Git operation cancelled.'));
+      terminateAndSettle(
+        new GitSourceError('CANCELLED', 'Git operation cancelled.'),
+      );
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      finish(
+      terminateAndSettle(
         new GitSourceError('GIT_TIMEOUT', 'Remote Git operation timed out.'),
       );
     }, timeoutMs);
@@ -211,17 +161,21 @@ function runRemoteGit(
     });
     child.on('error', () => {
       finish(
-        new GitSourceError('GIT_UNAVAILABLE', 'Failed to invoke native Git.'),
+        pendingErr ??
+          new GitSourceError('GIT_UNAVAILABLE', 'Failed to invoke native Git.'),
       );
     });
     child.on('close', (code) => {
+      if (pendingErr) {
+        finish(pendingErr);
+        return;
+      }
       if (code === 0) finish();
       else {
-        const detail = Buffer.concat(stderrChunks)
-          .toString('utf8')
-          .replace(/[\r\n]+/g, ' ')
-          .trim()
-          .slice(0, 240);
+        const detail = sanitizeGitErrorDetail(
+          Buffer.concat(stderrChunks).toString('utf8'),
+          [cwd, ...redactPaths],
+        );
         finish(
           new GitSourceError(
             'GIT_FAILED',
@@ -251,13 +205,40 @@ function assertInsideRoot(root: string, candidate: string): void {
   }
 }
 
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await access(target);
-    return true;
-  } catch {
-    return false;
+async function reserveCloneDirectory(
+  root: string,
+  slug: string,
+  explicitName: boolean,
+): Promise<string> {
+  const attempts = explicitName ? 1 : 8;
+  for (let i = 0; i < attempts; i += 1) {
+    const candidateName =
+      i === 0 ? slug : `${slug}-${randomBytes(4).toString('hex')}`;
+    const candidate = resolve(root, candidateName);
+    assertInsideRoot(root, candidate);
+    try {
+      await mkdir(candidate);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        if (explicitName) {
+          throw new GitSourceError(
+            'INVALID_SELECTION',
+            `Folder "${slug}" already exists inside the repository root.`,
+          );
+        }
+        continue;
+      }
+      throw new GitSourceError(
+        'GIT_FAILED',
+        'Unable to allocate repository directory inside the allowed root.',
+      );
+    }
   }
+  throw new GitSourceError(
+    'GIT_FAILED',
+    'Unable to allocate a unique repository directory inside the allowed root.',
+  );
 }
 
 export async function cloneRemoteRepository(options: {
@@ -269,75 +250,92 @@ export async function cloneRemoteRepository(options: {
   /** Test-only escape hatch for local bare git repositories. */
   allowLocalRemoteForTests?: boolean;
 }): Promise<{ locator: string; remoteUrl: string; commitId: string }> {
-  const root = await realpath(options.allowedRoot);
-  const remoteArg = options.allowLocalRemoteForTests
-    ? options.remoteUrl.trim()
-    : validateGitRemoteUrl(options.remoteUrl).href;
-  const slug = options.allowLocalRemoteForTests
-    ? sanitizeCloneDirectoryName(
+  let root: string;
+  try {
+    root = await realpath(options.allowedRoot);
+  } catch {
+    throw new GitSourceError(
+      'INVALID_REPOSITORY',
+      'Configured allowed repository root does not exist on disk.',
+    );
+  }
+  const validatedUrl = options.allowLocalRemoteForTests
+    ? null
+    : validateGitRemoteUrl(options.remoteUrl);
+  const remoteArg = validatedUrl ? validatedUrl.href : options.remoteUrl.trim();
+  const slug = validatedUrl
+    ? sanitizeCloneDirectoryName(validatedUrl, options.name)
+    : sanitizeCloneDirectoryName(
         new URL('https://example.invalid/' + (options.name ?? 'repo')),
         options.name,
-      )
-    : sanitizeCloneDirectoryName(new URL(remoteArg), options.name);
-
-  let targetDir = resolve(root, slug);
-  if (await pathExists(targetDir)) {
-    if (options.name) {
-      throw new GitSourceError(
-        'INVALID_SELECTION',
-        `Folder "${slug}" already exists inside the repository root.`,
       );
-    }
-    targetDir = resolve(root, `${slug}-${randomBytes(2).toString('hex')}`);
-  }
-  assertInsideRoot(root, targetDir);
+  if (validatedUrl) await assertPublicRemoteHost(validatedUrl);
 
+  const targetDir = await reserveCloneDirectory(
+    root,
+    slug,
+    Boolean(options.name),
+  );
   const git = await resolveGitExecutable(root);
   const timeoutMs = options.timeoutMs ?? DEFAULT_REMOTE_TIMEOUT_MS;
   const protocolFlags = options.allowLocalRemoteForTests
     ? []
-    : ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always'];
+    : [
+        '-c',
+        'protocol.allow=never',
+        '-c',
+        'protocol.https.allow=always',
+        '-c',
+        'http.followRedirects=false',
+      ];
 
-  await runRemoteGit(
-    git,
-    [
-      '-c',
-      `core.hooksPath=${HOOKS_DISABLED_PATH}`,
-      '-c',
-      'core.fsmonitor=false',
-      '-c',
-      'core.symlinks=false',
-      ...protocolFlags,
-      'clone',
-      '--depth',
-      '1',
-      '--no-checkout',
-      '--no-tags',
-      '--',
-      remoteArg,
-      targetDir,
-    ],
-    root,
-    timeoutMs,
-    options.signal,
-  );
-
-  const locator = await realpath(targetDir);
-  assertInsideRoot(root, locator);
-  const { stdout: commitId } = await runRemoteGit(
-    git,
-    ['-C', locator, 'rev-parse', '--verify', 'HEAD'],
-    locator,
-    10_000,
-    options.signal,
-  );
-  if (!/^[0-9a-f]{40,64}$/.test(commitId)) {
-    throw new GitSourceError(
-      'GIT_FAILED',
-      'Cloned repository does not have a valid HEAD commit.',
+  try {
+    await runRemoteGit(
+      git,
+      [
+        '-c',
+        `core.hooksPath=${HOOKS_DISABLED_PATH}`,
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'core.symlinks=false',
+        ...protocolFlags,
+        'clone',
+        '--depth',
+        '1',
+        '--no-checkout',
+        '--no-tags',
+        '--',
+        remoteArg,
+        targetDir,
+      ],
+      root,
+      timeoutMs,
+      options.signal,
+      [root, targetDir],
     );
+
+    const locator = await realpath(targetDir);
+    assertInsideRoot(root, locator);
+    const { stdout: commitId } = await runRemoteGit(
+      git,
+      ['-C', locator, 'rev-parse', '--verify', 'HEAD'],
+      locator,
+      10_000,
+      options.signal,
+      [root, locator],
+    );
+    if (!/^[0-9a-f]{40,64}$/.test(commitId)) {
+      throw new GitSourceError(
+        'GIT_FAILED',
+        'Cloned repository does not have a valid HEAD commit.',
+      );
+    }
+    return { locator, remoteUrl: remoteArg, commitId };
+  } catch (error) {
+    await rm(targetDir, { recursive: true, force: true }).catch(() => {});
+    throw error;
   }
-  return { locator, remoteUrl: remoteArg, commitId };
 }
 
 export async function pullLocalRepository(options: {
@@ -353,21 +351,33 @@ export async function pullLocalRepository(options: {
   updated: boolean;
   fastForwarded: boolean;
 }> {
-  const root = await realpath(options.allowedRoot);
-  const locator = await realpath(options.repositoryPath);
+  let root: string;
+  let locator: string;
+  try {
+    root = await realpath(options.allowedRoot);
+    locator = await realpath(options.repositoryPath);
+  } catch {
+    throw new GitSourceError(
+      'INVALID_REPOSITORY',
+      'Repository path does not exist on disk.',
+    );
+  }
   assertInsideRoot(root, locator);
 
   const git = await resolveGitExecutable(locator);
   const timeoutMs = options.timeoutMs ?? DEFAULT_REMOTE_TIMEOUT_MS;
+  const redactPaths = [root, locator];
   const { stdout: originUrl } = await runRemoteGit(
     git,
     ['-C', locator, 'remote', 'get-url', 'origin'],
     locator,
     10_000,
     options.signal,
+    redactPaths,
   );
   if (!options.allowLocalRemoteForTests) {
-    validateGitRemoteUrl(originUrl);
+    const validatedOrigin = validateGitRemoteUrl(originUrl);
+    await assertPublicRemoteHost(validatedOrigin);
   }
   const { stdout: headBefore } = await runRemoteGit(
     git,
@@ -375,10 +385,18 @@ export async function pullLocalRepository(options: {
     locator,
     10_000,
     options.signal,
+    redactPaths,
   );
   const protocolFlags = options.allowLocalRemoteForTests
     ? []
-    : ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always'];
+    : [
+        '-c',
+        'protocol.allow=never',
+        '-c',
+        'protocol.https.allow=always',
+        '-c',
+        'http.followRedirects=false',
+      ];
   let isShallow: boolean;
   try {
     const shallowCheck = await runRemoteGit(
@@ -387,6 +405,7 @@ export async function pullLocalRepository(options: {
       locator,
       5_000,
       options.signal,
+      redactPaths,
     );
     isShallow = shallowCheck.stdout === 'true';
   } catch {
@@ -413,6 +432,7 @@ export async function pullLocalRepository(options: {
     locator,
     timeoutMs,
     options.signal,
+    redactPaths,
   );
   let headBranch: string | null = null;
   try {

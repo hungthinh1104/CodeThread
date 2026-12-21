@@ -45,6 +45,7 @@ export function validateTestFacts(facts: AnalysisFacts): void {
     );
   }
 
+  const verifiedSteps = new Set<string>();
   for (const step of steps) {
     testStepSchema.parse(step);
     const src = evidence.get(step.sourceEvidenceId);
@@ -54,16 +55,23 @@ export function validateTestFacts(facts: AnalysisFacts): void {
         src !== undefined &&
         step.evidenceIds.every((id) => evidence.has(id)),
     );
-    if (step.parentStepId !== null) {
+    if (step.parentStepId !== null && !verifiedSteps.has(step.id)) {
       const seen = new Set<string>([step.id]);
       let cursor: string | null = step.parentStepId;
-      while (cursor !== null) {
+      while (cursor !== null && !verifiedSteps.has(cursor)) {
         ensure(!seen.has(cursor));
         seen.add(cursor);
         const parent = stepMap.get(cursor);
         ensure(parent && parent.testId === step.testId);
         cursor = parent.parentStepId;
       }
+      if (cursor !== null) {
+        const parent = stepMap.get(cursor);
+        ensure(parent && parent.testId === step.testId);
+      }
+      for (const id of seen) verifiedSteps.add(id);
+    } else {
+      verifiedSteps.add(step.id);
     }
   }
 

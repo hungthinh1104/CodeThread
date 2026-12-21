@@ -80,13 +80,17 @@ export function parseListSymbolsResult(
     end = request.offset + response.items.length,
     hasMore = response.total > end;
   snapshot(request.snapshotId, response.meta);
-  applied(response.meta, 'pageSize', request.limit, response.items.length);
+  const pageSize = applied(
+    response.meta,
+    'pageSize',
+    request.limit,
+    response.items.length,
+  );
   ensure(
     (response.total >= end ||
       (response.items.length === 0 && request.offset >= response.total)) &&
       (!hasMore ||
-        (response.items.length > 0 &&
-          response.items.length === request.limit)) &&
+        (response.items.length > 0 && response.items.length === pageSize)) &&
       response.nextOffset === (hasMore ? end : null) &&
       response.meta.truncated === hasMore &&
       response.meta.truncationReasons.join(',') ===

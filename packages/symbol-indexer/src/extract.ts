@@ -372,6 +372,8 @@ export function extractFacts(
   }
   for (const file of sourceFiles) {
     const source = files.get(file.fileName)!;
+    const boundName = (value: string) =>
+      value.length > 1024 ? value.slice(0, 1024) : value;
     function visit(node: ts.Node): void {
       if (ts.isFunctionDeclaration(node) && node.name && node.body) {
         const start = node.getStart(file),
@@ -386,7 +388,7 @@ export function extractFacts(
           key,
           fileId: source.id,
           filePath: source.path,
-          name: node.name.text,
+          name: boundName(node.name.text),
           kind: 'function',
           range: anchor.range,
           declarationEvidenceId: anchor.id,
@@ -408,7 +410,7 @@ export function extractFacts(
           key,
           fileId: source.id,
           filePath: source.path,
-          name: bound.name.text,
+          name: boundName(bound.name.text),
           kind: 'function',
           range: anchor.range,
           declarationEvidenceId: anchor.id,
@@ -419,6 +421,7 @@ export function extractFacts(
         symbols.push(symbol);
       } else if (
         ts.isMethodDeclaration(node) &&
+        ts.isClassLike(node.parent) &&
         ts.isIdentifier(node.name) &&
         node.body
       ) {
@@ -434,7 +437,7 @@ export function extractFacts(
           key,
           fileId: source.id,
           filePath: source.path,
-          name: node.name.text,
+          name: boundName(node.name.text),
           kind: 'method',
           range: anchor.range,
           declarationEvidenceId: anchor.id,
@@ -474,7 +477,11 @@ export function extractFacts(
       } else {
         member = checker.getSymbolAtLocation(node.name);
         const memberDeclarations = member?.declarations ?? [];
-        methodDeclarations = memberDeclarations.filter(ts.isMethodDeclaration);
+        methodDeclarations = memberDeclarations.filter(
+          (declaration): declaration is ts.MethodDeclaration =>
+            ts.isMethodDeclaration(declaration) &&
+            ts.isClassLike(declaration.parent),
+        );
         const hasAccessor = memberDeclarations.some(
           (declaration) =>
             ts.isGetAccessorDeclaration(declaration) ||
@@ -931,14 +938,11 @@ export function extractFacts(
           : ts.isArrowFunction(node) || ts.isFunctionExpression(node)
             ? callableOwners.get(node)
             : undefined;
-        const methodOwner = ts.isMethodDeclaration(node)
-          ? methods.get(node)
-          : undefined;
-        const callOwner =
-          functionOwner ??
-          (ts.isMethodDeclaration(node) && ts.isClassLike(node.parent)
-            ? methodOwner
-            : undefined);
+        const methodOwner =
+          ts.isMethodDeclaration(node) && ts.isClassLike(node.parent)
+            ? methods.get(node)
+            : undefined;
+        const callOwner = functionOwner ?? methodOwner;
         const referenceOwner = functionOwner ?? methodOwner;
         const body = 'body' in node ? node.body : undefined;
         ts.forEachChild(node, (child) => {
@@ -947,6 +951,14 @@ export function extractFacts(
             child === body ? callOwner : undefined,
             child === body ? referenceOwner : undefined,
           );
+        });
+      } else if (
+        ts.isClassLike(node) ||
+        ts.isPropertyDeclaration(node) ||
+        ts.isClassStaticBlockDeclaration(node)
+      ) {
+        ts.forEachChild(node, (child) => {
+          visit(child, undefined, undefined);
         });
       } else
         ts.forEachChild(node, (child) => {
@@ -974,8 +986,17 @@ export function extractFacts(
     hasErrors,
     hasBindingErrors,
     diagnostics,
+    limits: {
+      maxTests: limits.maxDeclarations,
+      maxSteps: limits.maxRelations,
+      maxLinks: limits.maxRelations,
+      maxEvidence: limits.maxEvidence,
+      maxDiagnostics: limits.maxDiagnostics,
+    },
+    currentEvidenceCount: () => evidenceRefs.length,
   });
   if (
+    extractedTests.exceeded ||
     extractedTests.tests.length > limits.maxDeclarations ||
     extractedTests.testSteps.length > limits.maxRelations ||
     extractedTests.testLinks.length > limits.maxRelations
@@ -1163,7 +1184,11 @@ function collectSemanticDiagnosticFiles(
       return;
     const declarations =
       checker.getSymbolAtLocation(expression.name)?.declarations ?? [];
-    const methods = declarations.filter(ts.isMethodDeclaration);
+    const methods = declarations.filter(
+      (declaration): declaration is ts.MethodDeclaration =>
+        ts.isMethodDeclaration(declaration) &&
+        ts.isClassLike(declaration.parent),
+    );
     if (
       declarations.length === 1 &&
       methods.length === 1 &&
@@ -1172,6 +1197,33 @@ function collectSemanticDiagnosticFiles(
     ) {
       add(file);
       add(methods[0]!.getSourceFile());
+    }
+  }
+  function addTestTarget(file: ts.SourceFile, rawExpression: ts.Expression) {
+    let expr = rawExpression;
+    while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+    if (
+      ts.isPropertyAccessExpression(expr) &&
+      !ts.isPropertyAccessChain(expr)
+    ) {
+      addDirectTarget(file, expr);
+      return;
+    }
+    if (!ts.isIdentifier(expr)) return;
+    let symbol = checker.getSymbolAtLocation(expr);
+    if (!symbol) return;
+    if (symbol.flags & ts.SymbolFlags.Alias) {
+      symbol = checker.getAliasedSymbol(symbol);
+    }
+    const decls = symbol.declarations ?? [];
+    if (decls.length !== 1) return;
+    const decl = decls[0]!;
+    if (
+      (ts.isFunctionDeclaration(decl) && decl.body) ||
+      topLevelConstCallable(decl)
+    ) {
+      add(file);
+      add(decl.getSourceFile());
     }
   }
   const testMacroNames = new Set([
@@ -1202,11 +1254,17 @@ function collectSemanticDiagnosticFiles(
       if (ts.isCallExpression(node)) {
         const isTestCall = isTestMacroCallee(node.expression);
         if (isTestCall) add(file);
-        if (callOwner || inTestMacro) addDirectTarget(file, node.expression);
+        if (callOwner) addDirectTarget(file, node.expression);
+        if (inTestMacro) addTestTarget(file, node.expression);
+        let spyExpr: ts.Expression = node.expression;
+        while (ts.isParenthesizedExpression(spyExpr))
+          spyExpr = spyExpr.expression;
         if (
           inTestMacro &&
-          ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === 'spyOn' &&
+          !node.questionDotToken &&
+          ts.isPropertyAccessExpression(spyExpr) &&
+          !ts.isPropertyAccessChain(spyExpr) &&
+          spyExpr.name.text === 'spyOn' &&
           node.arguments.length >= 2 &&
           ts.isStringLiteralLike(node.arguments[1]!)
         ) {
@@ -1256,10 +1314,18 @@ function collectSemanticDiagnosticFiles(
           visit(
             child,
             child === body && !!ownsCalls,
-            child === body && !!(functionOwner || methodOwner),
+            child === body && !!ownsCalls,
             child === body && inTestMacro,
           );
         });
+      } else if (
+        ts.isClassLike(node) ||
+        ts.isPropertyDeclaration(node) ||
+        ts.isClassStaticBlockDeclaration(node)
+      ) {
+        ts.forEachChild(node, (child) =>
+          visit(child, false, false, inTestMacro),
+        );
       } else
         ts.forEachChild(node, (child) =>
           visit(child, callOwner, referenceOwner, inTestMacro),

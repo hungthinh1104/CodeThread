@@ -8,6 +8,7 @@ import {
   symbolSchema,
 } from '@codethread/code-model';
 import { z } from 'zod';
+import { checkLocations, checkUnique } from './integrity.js';
 import { viewerPageConsistencyIssues } from './viewer-page.js';
 import {
   graphNeighborsRequestSchema,
@@ -109,6 +110,8 @@ export const viewerSymbolSearchResponseSchema = z
         path: [issue.path],
         message: issue.message,
       });
+    checkUnique(page.items, context, ['items']);
+    checkLocations(page.items, context);
     page.items.forEach((symbol, index) => {
       if (symbol.snapshotId !== page.snapshotId)
         context.addIssue({

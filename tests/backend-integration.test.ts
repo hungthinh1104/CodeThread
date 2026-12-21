@@ -1954,7 +1954,7 @@ describe.skipIf(!dbUrl)('PostgreSQL backend integration', () => {
           ${digest('legacy-build')},'queued')`;
 
       expect(await applyMigrations(legacy)).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
       ]);
       await assertMigrations(legacy);
       const retained = await legacy`SELECT id,state FROM codethread.scan_job

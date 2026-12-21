@@ -135,7 +135,12 @@ ESLint `10.14.0`, `@eslint/config-array` `0.23.5`, and
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)), plus
 `cross-spawn` `7.1.1` for `eslint@10.14.0` (addressing
 [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) and
-[GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)).
+[GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)),
+`semver` `7.8.6` for `@typescript-eslint/typescript-estree@8.72.1` and
+`sharp@0.35.5` (addressing
+[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)), and
+`vite` `8.3.7` for `vitest@5.0.5` and `@vitest/mocker@5.0.5` (addressing
+[GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
 Focused tests (`tests/tooling.test.ts`) exercise their actual glob, ignore,
 lint, and project-service consumers; strict engine/peer checks remain enabled.
 Remove the overrides when compatible parent releases admit patched dependencies.

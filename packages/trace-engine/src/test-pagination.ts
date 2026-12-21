@@ -175,6 +175,44 @@ export function paginateWithLinkBudget<
       nextEvidence > MAX_EVIDENCE_REFS
     ) {
       truncated = true;
+      if (page.length === 0) {
+        // Admit a bounded prefix of an oversized first item so pagination never deadlocks.
+        const keptLinks: TestCodeLink[] = [];
+        const declEv = new Set<string>([decl.declarationEvidenceId]);
+        if ('evidenceIds' in decl) {
+          for (const id of decl.evidenceIds) declEv.add(id);
+        }
+        if (declEv.size <= MAX_EVIDENCE_REFS) {
+          for (const id of declEv) evidenceIds.add(id);
+          for (const link of item.links) {
+            if (keptLinks.length >= MAX_PAGE_LINKS) break;
+            const linkSteps = new Set<string>();
+            if (!stepIds.has(link.stepId)) linkSteps.add(link.stepId);
+            const linkEv = new Set<string>();
+            const addLinkEv = (id: string) => {
+              if (!evidenceIds.has(id)) linkEv.add(id);
+            };
+            addLinkEv(link.siteEvidenceId);
+            for (const id of link.resolution.evidenceIds) addLinkEv(id);
+            const step = stepMap.get(link.stepId);
+            if (step) {
+              addLinkEv(step.sourceEvidenceId);
+              for (const id of step.evidenceIds) addLinkEv(id);
+            }
+            if (
+              stepIds.size + linkSteps.size > MAX_PAGE_STEPS ||
+              evidenceIds.size + linkEv.size > MAX_EVIDENCE_REFS
+            )
+              break;
+            keptLinks.push(link);
+            for (const id of linkSteps) stepIds.add(id);
+            for (const id of linkEv) evidenceIds.add(id);
+          }
+          if (keptLinks.length > 0) {
+            page.push({ ...item, links: keptLinks });
+          }
+        }
+      }
       break;
     }
     page.push(item);

@@ -110,7 +110,10 @@ function supportingLinks(
           });
         const parent =
           step.parentStepId === null ? undefined : steps.get(step.parentStepId);
-        if (parent && parent.testId !== step.testId)
+        if (
+          step.parentStepId !== null &&
+          (!parent || parent.testId !== step.testId)
+        )
           context.addIssue({
             code: 'custom',
             path: ['steps', step.id],
