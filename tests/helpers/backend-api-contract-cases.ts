@@ -484,7 +484,7 @@ export function createBackendApiContractCases(dependencies: Dependencies) {
       },
       negative: async () => {
         await failure(
-          `${scanPath()}/files?offset=1257`,
+          `${scanPath()}/files?offset=1513`,
           400,
           'INVALID_REQUEST',
         );

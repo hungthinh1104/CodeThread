@@ -104,7 +104,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL migration integrity', () => {
           ${randomUUID()},${repoId},${zeroHash},'test-v1',${zeroHash},
           ${zeroHash},'published','complete','{}'::jsonb,now()
         )`,
-      ).rejects.toThrow(/staging/i);
+      ).rejects.toThrow(/staged/i);
       await expect(
         db`INSERT INTO codethread.scan_job(
           id,repository_id,generation,idempotency_key,request_hash,
