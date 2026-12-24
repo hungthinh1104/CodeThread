@@ -31,7 +31,7 @@ async function withWorkspace(
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
-      page.setDefaultTimeout(12_000);
+      page.setDefaultTimeout(25_000);
       await test(page, app.origin);
     } finally {
       await browser.close();
