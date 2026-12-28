@@ -7,6 +7,7 @@ import {
   summarizeCoverage,
 } from '@codethread/code-model';
 import { checkLocations, checkUnique } from './integrity.js';
+import { sha256Hex } from './sha256.js';
 
 export const queryNames = [
   'list_tests',
@@ -32,7 +33,7 @@ export type CursorPayload = z.infer<typeof cursorPayloadSchema>;
 
 /** Canonicalization is for validated query values, not arbitrary source objects. */
 export function filterKey(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) => {
+  const serialized = JSON.stringify(value, (_key, item: unknown) => {
     if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
       return Object.fromEntries(
         Object.entries(item).sort(([left], [right]) =>
@@ -42,6 +43,9 @@ export function filterKey(value: unknown): string {
     }
     return item;
   });
+  const encoded = new TextEncoder().encode(serialized);
+  if (encoded.byteLength > 512) return `sha256:${sha256Hex(encoded)}`;
+  return serialized;
 }
 
 export function encodeCursor(value: CursorPayload): string {

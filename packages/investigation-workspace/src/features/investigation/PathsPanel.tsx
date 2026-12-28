@@ -347,7 +347,10 @@ export function PathsPanel(props: Props) {
                       count: result.paths.length,
                     })}
                   </span>
-                  {props.aiEnabled && props.onExplainPath && target ? (
+                  {props.aiEnabled &&
+                  props.onExplainPath &&
+                  target &&
+                  result.paths.length > 0 ? (
                     <button
                       type="button"
                       className="btn-subtle small-btn"

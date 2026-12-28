@@ -40,6 +40,7 @@ async function readBoundedText(
   const declared = response.headers.get('content-length');
   if (declared !== null && /^[0-9]+$/.test(declared.trim())) {
     if (Number.parseInt(declared.trim(), 10) > maxBytes) {
+      await response.body?.cancel().catch(() => {});
       throw new AiError(
         'AI_RESPONSE_TOO_LARGE',
         `Provider response exceeds ${maxBytes} byte limit`,

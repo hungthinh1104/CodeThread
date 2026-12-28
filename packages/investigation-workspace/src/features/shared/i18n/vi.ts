@@ -31,7 +31,7 @@ export const vi = {
   status: {
     pinnedStatic: 'Snapshot cố định · chứng cứ tĩnh',
     resetLayout: 'Đặt lại bố cục',
-    sessionExpired: 'Phiên đã hết hạn — hãy chọn lại kho mã.',
+    sessionExpired: 'Phiên đã hết hạn — kết nối lại',
     expiresAt: 'Hết hạn lúc {time}',
     colorTheme: 'Giao diện màu',
     themeAuto: 'Tự động',
@@ -123,6 +123,7 @@ export const vi = {
     noSymbolLead: 'Chưa chọn symbol nào',
     noSymbolBody:
       'Chọn kho mã và một symbol ở cột Khám phá để đọc khai báo đã xác thực, theo dõi CALLS và REFERENCES tĩnh, tìm đường dẫn hoặc xem bài test liên quan.',
+    openRepositoriesCta: 'Quản lý & quét kho mã →',
     loadingEvidence: 'Đang tải chứng cứ mã nguồn đã xác thực…',
     retryEvidence: 'Tải lại chứng cứ',
     verifiedFullFile: 'Toàn bộ file nguồn đã xác thực',
@@ -230,7 +231,12 @@ export const vi = {
     snapshotTestsHeading: 'Danh sách test trong snapshot',
     filterPlaceholder: 'Lọc theo tên bài test hoặc đường dẫn file…',
     loadingTests: 'Đang tải danh sách test tĩnh…',
+    loadingTrace: 'Đang tải luồng kiểm thử…',
     noTestsFound: 'Không tìm thấy bài test tĩnh nào trong snapshot này.',
+    noTestsMatchFilter: 'Không có bài test tĩnh nào khớp “{query}”.',
+    showingFirstMatches: 'Hiển thị {count} kết quả đầu ({reasons}).',
+    showingFirstTests:
+      'Hiển thị {count} bài test đầu ({reasons}). Hãy lọc cụ thể hơn để thu hẹp kết quả.',
     inspectTestSource: 'Xem mã nguồn test',
     phaseBeforeAll: 'Trước tất cả (beforeAll)',
     phaseBeforeEach: 'Trước mỗi test (beforeEach)',

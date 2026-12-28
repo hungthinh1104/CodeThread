@@ -6,6 +6,7 @@ export type NavigationEntry = {
   projectId: string;
   snapshotId: string;
   root: CodeSymbol | null;
+  directFilePath?: string | null;
   relationKinds: ('calls' | 'references')[];
   direction: 'outgoing' | 'incoming' | 'both';
   depth?: 1 | 2;
@@ -52,9 +53,18 @@ function entryUrl(entry: NavigationEntry | null): string | undefined {
   if (typeof window !== 'undefined' && window.location.pathname !== '/')
     return undefined;
   if (!entry?.root) {
+    if (entry?.directFilePath) {
+      const params = new URLSearchParams({
+        scanId: entry.scanId,
+        projectId: entry.projectId,
+        file: entry.directFilePath,
+      });
+      return `/?${params.toString()}`;
+    }
     if (typeof window !== 'undefined' && window.location.search) {
       const current = new URLSearchParams(window.location.search);
-      if (current.has('symbolId') || current.has('view')) return '/';
+      if (current.has('symbolId') || current.has('view') || current.has('file'))
+        return '/';
     }
     return undefined;
   }
@@ -97,6 +107,7 @@ function sameEntry(left: NavigationEntry, right: NavigationEntry): boolean {
     left.projectId === right.projectId &&
     left.snapshotId === right.snapshotId &&
     left.root?.id === right.root?.id &&
+    (left.directFilePath ?? null) === (right.directFilePath ?? null) &&
     left.direction === right.direction &&
     (left.depth ?? 2) === (right.depth ?? 2) &&
     left.relationKinds.length === right.relationKinds.length &&
@@ -154,7 +165,7 @@ export function useWorkspaceHistory(
     return entries.current.find((item) => item.key === keyFromState(state));
   }
 
-  function reset(entry: NavigationEntry | null) {
+  function reset(entry: NavigationEntry | null, preserveUrl = false) {
     clearPendingMoveTimer();
     ++restoreSeq.current;
     restoring.current = false;
@@ -162,7 +173,11 @@ export function useWorkspaceHistory(
     entries.current =
       entry && key ? [{ key, entry, segment: Symbol(), offset: 0 }] : [];
     cursor.current = entries.current.length - 1;
-    if (mountedRef.current && window.location.pathname === '/') {
+    if (
+      mountedRef.current &&
+      window.location.pathname === '/' &&
+      !(preserveUrl && !entry)
+    ) {
       const url = entryUrl(entry);
       window.history.replaceState(mergeHistoryState(key), '', url);
     }

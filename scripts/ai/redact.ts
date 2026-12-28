@@ -37,9 +37,17 @@ const RULES: readonly RedactionRule[] = [
   },
   {
     pattern:
-      /(\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth(?:orization)?)\b["']?\s*[:=]\s*)(["'`])[^"'`\r\n]{4,}\2/gi,
-    replace: (_match, prefix: string, quote: string) =>
-      `${prefix}${quote}[REDACTED]${quote}`,
+      /((?:\b[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth(?:orization)?)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*)(?:"(?:[^"\\\r\n]|\\.){4,}"|'(?:[^'\\\r\n]|\\.){4,}'|`(?:[^`\\\r\n]|\\.){4,}`)/gi,
+    replace: (match: string, prefix: string) => {
+      const quote = match.slice(prefix.length, prefix.length + 1);
+      return `${prefix}${quote}[REDACTED]${quote}`;
+    },
+  },
+  {
+    pattern:
+      /(^|[\r\n])(\s*(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|CLIENT_SECRET)[A-Z0-9_]*\s*=\s*)([^\s"'`#;()]{4,})/g,
+    replace: (_match: string, lead: string, prefix: string) =>
+      `${lead}${prefix}[REDACTED]`,
   },
 ];
 

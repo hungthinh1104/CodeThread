@@ -36,11 +36,12 @@ export function useWorkspaceController() {
   const history = useWorkspaceHistory(restoreNavigation);
   const explorerRef = useRef<ReturnType<typeof useExplorerData> | null>(null);
   const projRef = useRef<ReturnType<typeof useProjectionState> | null>(null);
+  const aiNotesRef = useRef<ReturnType<typeof useAiNotes> | null>(null);
   const aiEnabledRef = useRef(false);
 
-  function resetNavigation(entry: NavigationEntry | null) {
+  function resetNavigation(entry: NavigationEntry | null, preserveUrl = false) {
     ++navigationRestoreGeneration.current;
-    history.reset(entry);
+    history.reset(entry, preserveUrl);
   }
 
   function pushNavigation(entry: NavigationEntry) {
@@ -73,8 +74,12 @@ export function useWorkspaceController() {
     onPushHistory: pushNavigation,
     onDeepLinkSymbol: async (scope, session, symbolId, view) => {
       const gen = ++selectionGeneration.current;
-      const safeView =
-        view === 'notes' && !aiEnabledRef.current ? 'source' : view;
+      let safeView = view;
+      if (view === 'notes') {
+        const status = await aiNotesRef.current?.waitForAiStatus();
+        if (gen !== selectionGeneration.current) return;
+        safeView = status?.enabled ? 'notes' : 'source';
+      }
       const ok = await openScopedDeclaration(scope, symbolId, gen, () => {}, {
         sessionOverride: session,
         view: safeView,
@@ -110,6 +115,7 @@ export function useWorkspaceController() {
     relationKinds: proj.relationKinds,
     direction: proj.direction,
   });
+  aiNotesRef.current = aiNotes;
   aiEnabledRef.current = aiNotes.aiStatus.enabled;
 
   function openScopedDeclaration(
@@ -160,6 +166,7 @@ export function useWorkspaceController() {
         currentProj.setActiveView(targetView);
         currentProj.setGraph(projection);
         currentProj.setEvidence(declaration);
+        currentProj.setDeclarationEvidence(declaration);
         currentProj.requestedEvidenceId.current = root.declarationEvidenceId;
         const entry: NavigationEntry = {
           ...nextScope,
@@ -200,7 +207,7 @@ export function useWorkspaceController() {
       view: 'source',
     });
     void proj.loadGraph(symbol, scope, proj.relationKinds, proj.direction);
-    void proj.loadEvidence(symbol.declarationEvidenceId, scope);
+    void proj.loadEvidence(symbol.declarationEvidenceId, scope, null, true);
     inspector.focusSelectedDeclaration(
       () => generation === selectionGeneration.current,
       alwaysFocus,
@@ -253,11 +260,22 @@ export function useWorkspaceController() {
       filterByFilePath: explorer.filterByFilePath,
       selectSymbol: (sym, scope) =>
         selectInActiveScope(sym, scope, generation, false),
-      openDirectFile: (filePath) => {
+      openDirectFile: (filePath, scope) => {
         proj.clearSelection();
         proj.setSelectedFilePath(filePath);
         proj.setActiveView('source');
         ws.setWorkspaceNotice(null);
+        pushNavigation({
+          ...scope,
+          root: null,
+          directFilePath: filePath,
+          relationKinds: proj.relationKinds,
+          direction: proj.direction,
+          depth: proj.depth,
+          selectedRelationId: null,
+          selectedEvidenceId: null,
+          view: 'source',
+        });
       },
       setNotice: ws.setWorkspaceNotice,
       reportError: ws.reportWorkspaceError,
@@ -404,16 +422,26 @@ export function useWorkspaceController() {
         proj.setDirection(entry.direction);
         proj.setDepth(entry.depth ?? 2);
         proj.setSelected(root);
-        proj.setActiveView(
+        proj.setSelectedFilePath(root ? null : (entry.directFilePath ?? null));
+        const restoredView =
           entry.view === 'notes' && !aiEnabledRef.current
             ? 'source'
-            : entry.view,
-        );
+            : entry.view;
+        proj.setActiveView(restoredView);
         proj.setGraph(projection);
+        if (
+          root &&
+          restoredView === 'source' &&
+          entry.selectedEvidenceId !== root.declarationEvidenceId
+        ) {
+          void proj.loadDeclarationEvidence(root.declarationEvidenceId, scope);
+        }
         accept();
       },
       onLoadEvidence: (id, scope, relationId) => {
-        void proj.loadEvidence(id, scope, relationId);
+        const isDeclaration =
+          relationId === null && id === entry.root?.declarationEvidenceId;
+        void proj.loadEvidence(id, scope, relationId, isDeclaration);
       },
     });
   }

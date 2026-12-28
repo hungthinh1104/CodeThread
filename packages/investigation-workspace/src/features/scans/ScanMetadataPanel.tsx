@@ -38,11 +38,14 @@ export function ScanMetadataPanel({
 
   function copyValue(field: 'scanId' | 'commit', value: string) {
     if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(value).then(() => {
-      setCopiedField(field);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopiedField(null), 1800);
-    });
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopiedField(field);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedField(null), 1800);
+      })
+      .catch(() => {});
   }
 
   return (

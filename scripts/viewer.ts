@@ -56,10 +56,20 @@ function sendError(response: ServerResponse, error: ViewerFailure): void {
     response.destroy();
     return;
   }
-  const body = apiErrorSchema.parse({
-    error: { code: error.code, message: error.message },
+  const safeMessage =
+    error.message.trim().slice(0, 256) || 'Viewer request failed.';
+  const parsed = apiErrorSchema.safeParse({
+    error: { code: error.code, message: safeMessage },
   });
-  json(response, body, error.status);
+  if (parsed.success) {
+    json(response, parsed.data, error.status);
+    return;
+  }
+  json(
+    response,
+    { error: { code: 'INTERNAL_ERROR', message: 'Viewer request failed.' } },
+    500,
+  );
 }
 
 function setSecurityHeaders(response: ServerResponse): void {
@@ -122,6 +132,14 @@ function traceFailure(error: TraceError): ViewerFailure {
     return new ViewerFailure(error.code, error.message, 413);
   if (error.code === 'ENTITY_NOT_FOUND' || error.code === 'SNAPSHOT_NOT_FOUND')
     return new ViewerFailure(error.code, error.message, 404);
+  if (error.code === 'INVALID_FACTS' || error.code === 'HASH_MISMATCH')
+    return new ViewerFailure(
+      'INTERNAL_ERROR',
+      'Snapshot integrity check failed.',
+      500,
+    );
+  if (error.code === 'SOURCE_UNAVAILABLE')
+    return new ViewerFailure(error.code, error.message, 409);
   return new ViewerFailure(error.code, error.message, 400);
 }
 

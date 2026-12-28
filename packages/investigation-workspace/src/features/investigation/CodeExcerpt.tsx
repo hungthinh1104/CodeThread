@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { LineCallLens } from './source-lenses.ts';
+import { tokenizeCodeLines } from './syntax-highlight.ts';
 
 type Props = {
   text: string;
@@ -23,6 +24,7 @@ export const CodeExcerpt = memo(function CodeExcerpt({
     () => (text.length ? text.split(/\r\n|\r|\n|\u2028|\u2029/) : ['']),
     [text],
   );
+  const tokenizedLines = useMemo(() => tokenizeCodeLines(lines), [lines]);
   const maxLineNumber = startLine + lines.length - 1;
   const gutterWidth = Math.min(6, Math.max(2, String(maxLineNumber).length));
 
@@ -55,6 +57,7 @@ export const CodeExcerpt = memo(function CodeExcerpt({
           lineNumber >= highlightStartLine &&
           lineNumber <= highlightEndLine;
         const lenses = lineLenses?.get(lineNumber);
+        const tokens = tokenizedLines?.[index];
         return (
           <span
             className={`code-line${highlighted ? ' is-highlighted' : ''}${lenses?.length ? ' has-lenses' : ''}`}
@@ -64,7 +67,19 @@ export const CodeExcerpt = memo(function CodeExcerpt({
               {lineNumber}
             </span>
             <span className="code-content">
-              {line || ' '}
+              {!line
+                ? ' '
+                : tokens && tokens.length > 0
+                  ? tokens.map((token, tokenIndex) =>
+                      token.kind === 'plain' ? (
+                        <Fragment key={tokenIndex}>{token.text}</Fragment>
+                      ) : (
+                        <span key={tokenIndex} className={`tok-${token.kind}`}>
+                          {token.text}
+                        </span>
+                      ),
+                    )
+                  : line}
               {lenses?.length ? (
                 <span className="code-lenses">
                   {lenses.map((lens) => (

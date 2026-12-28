@@ -71,26 +71,34 @@ export function repositoryWorkspaces(
       fail(pnpm.path);
     }
   checkpoint();
+  const normalizePattern = (raw: string): string => {
+    const trimmed = raw.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+    return trimmed || '.';
+  };
   const valid = patterns.filter((pattern) => {
     checkpoint();
+    const body = pattern.startsWith('!') ? pattern.slice(1) : pattern;
     if (
       !pattern ||
+      !body ||
       pattern.length > MAX_WORKSPACE_PATH_LENGTH ||
       pattern.includes('\\') ||
-      pattern.startsWith('/') ||
+      body.startsWith('/') ||
       ['{', '}', '[', ']'].some((character) => pattern.includes(character)) ||
-      pattern.slice(1).includes('!') ||
-      pattern.replace(/^!/, '').split('/').includes('..')
+      body.includes('!') ||
+      body.split('/').includes('..')
     ) {
       fail('package.json', 'UNSUPPORTED_WORKSPACE_PATTERN');
       return false;
     }
     return true;
   });
-  const included = valid.filter((pattern) => !pattern.startsWith('!')),
+  const included = valid
+      .filter((pattern) => !pattern.startsWith('!'))
+      .map(normalizePattern),
     excluded = valid
       .filter((pattern) => pattern.startsWith('!'))
-      .map((pattern) => pattern.slice(1));
+      .map((pattern) => normalizePattern(pattern.slice(1)));
   const candidates: WorkspacePackage[] = [];
   for (const file of metadata) {
     checkpoint();

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import {
   ANALYZER_VERSION,
@@ -223,8 +224,15 @@ export class ScanService {
           : {}),
       });
       const id = randomUUID();
-      await this.db`INSERT INTO codethread.repository(id,local_locator)
-        VALUES(${id},${cloned.locator})`;
+      try {
+        await this.db`INSERT INTO codethread.repository(id,local_locator)
+          VALUES(${id},${cloned.locator})`;
+      } catch (dbError) {
+        await rm(cloned.locator, { recursive: true, force: true }).catch(
+          () => {},
+        );
+        throw dbError;
+      }
       return {
         id,
         locator: cloned.locator,
@@ -353,7 +361,7 @@ export class ScanService {
           'Installed analyzer build is unavailable',
         );
       // Admission is global, so serialize submissions from different repositories.
-      await db`SELECT pg_advisory_xact_lock(1919606128, 1)`;
+      await db`SELECT pg_advisory_xact_lock(1919606129, 1)`;
       const outstanding = Number(
         (
           await db`SELECT count(*)::integer AS total FROM codethread.scan_job
@@ -494,10 +502,12 @@ export class ScanService {
       await this.settleFailure();
       return 'failed';
     }
+    if (this.stopped) return 'idle';
     this.claimStartedAt = performance.now();
     const job = await workerDb
       .begin(async (tx) => {
         const db = tx as unknown as Database;
+        if (this.stopped) return null;
         const row = await readQueuedScanForClaim(db);
         if (!row) return null;
         if (Number(row.attempt) >= MAX_SCAN_ATTEMPTS) {
@@ -535,7 +545,18 @@ export class ScanService {
     if (!job) return 'idle';
     if ('exhausted' in job) return 'failed';
     const jobId = String(job.id).toLowerCase();
-    if (this.stopped || this.recentCancelled.delete(jobId)) return 'failed';
+    if (this.stopped) {
+      if (!job.git_commit_oid) {
+        await this.databaseWork(
+          () => workerDb`UPDATE codethread.scan_job SET state='queued', updated_at=now()
+            WHERE id=${job.id} AND generation=${job.generation}::bigint
+              AND attempt=${job.attempt} AND state='running' AND git_commit_oid IS NULL`,
+          CLAIM_DEADLINE_MS,
+        ).catch(() => {});
+      }
+      return 'failed';
+    }
+    if (this.recentCancelled.delete(jobId)) return 'failed';
     const controller = new AbortController();
     this.currentController = controller;
     this.currentJobId = jobId;

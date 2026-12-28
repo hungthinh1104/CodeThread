@@ -7,6 +7,7 @@ import { EvidenceInspector } from './EvidenceInspector.tsx';
 import { ExplorerRegion } from './ExplorerRegion.tsx';
 import { MainRegion } from './MainRegion.tsx';
 import { QuickJumpDialog } from './QuickJumpDialog.tsx';
+import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { useWorkbenchLayout } from './useWorkbenchLayout.ts';
 import { useWorkspaceController } from './useWorkspaceController.ts';
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts.ts';
@@ -29,21 +30,31 @@ export function InvestigationWorkspace() {
     inspector,
     workspace,
     sessionExpired,
+    onReconnectSession,
     explorerModel,
     mainModel,
     inspectorModel,
   } = useWorkspaceController();
   const layout = useWorkbenchLayout();
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useWorkspaceShortcuts({
     enabled: Boolean(workspace && explorerModel.projects),
     quickJumpOpen,
+    shortcutsOpen,
     inspectorModal: inspector.inspectorModal,
     aiEnabled: mainModel.ai.aiStatus.enabled,
     canBack: history.canBack,
     canForward: history.canForward,
-    onToggleQuickJump: () => setQuickJumpOpen((prev) => !prev),
+    onToggleQuickJump: () => {
+      setShortcutsOpen(false);
+      setQuickJumpOpen((prev) => !prev);
+    },
+    onToggleShortcuts: () => {
+      setQuickJumpOpen(false);
+      setShortcutsOpen((prev) => !prev);
+    },
     onMoveHistory: history.move,
     onSelectView: mainModel.onViewChange,
     onToggleExplorer: layout.toggleExplorer,
@@ -63,7 +74,7 @@ export function InvestigationWorkspace() {
     mainModel.onSelectEvidence(id, trigger, relationId, verifiedFromPath);
   };
 
-  const modalOpen = inspector.inspectorModal || quickJumpOpen;
+  const modalOpen = inspector.inspectorModal || quickJumpOpen || shortcutsOpen;
   const handleFilterModule = (directory: string) => {
     layout.expandExplorer();
     mainModel.onFilterModule(directory);
@@ -204,28 +215,50 @@ export function InvestigationWorkspace() {
         }
         inert={modalOpen}
         leftExtra={
-          !inspector.compactViewport && layout.isCustomized ? (
+          <>
             <button
-              className="status-btn"
+              id="shortcuts-help-trigger"
+              className="status-btn shortcuts-help-btn"
               type="button"
-              onClick={layout.resetLayout}
+              aria-label={m.comprehension.shortcutsBtnLabel}
+              title={m.comprehension.shortcutsBtnLabel}
+              onClick={() => {
+                setQuickJumpOpen(false);
+                setShortcutsOpen(true);
+              }}
             >
-              {m.status.resetLayout}
+              ?
             </button>
-          ) : null
+            {!inspector.compactViewport && layout.isCustomized ? (
+              <button
+                className="status-btn"
+                type="button"
+                onClick={layout.resetLayout}
+              >
+                {m.status.resetLayout}
+              </button>
+            ) : null}
+          </>
         }
         rightExtra={
           workspace ? (
-            <span
-              className={sessionExpired ? 'status-expired' : 'status-expiry'}
-              role={sessionExpired ? 'status' : undefined}
-            >
-              {sessionExpired
-                ? m.status.sessionExpired
-                : format(m.status.expiresAt, {
-                    time: formatExpiry(workspace.expiresAt, locale),
-                  })}
-            </span>
+            sessionExpired ? (
+              <span role="status">
+                <button
+                  type="button"
+                  className="status-btn status-expired"
+                  onClick={onReconnectSession}
+                >
+                  {m.status.sessionExpired}
+                </button>
+              </span>
+            ) : (
+              <span className="status-expiry">
+                {format(m.status.expiresAt, {
+                  time: formatExpiry(workspace.expiresAt, locale),
+                })}
+              </span>
+            )
           ) : null
         }
         theme={layout.theme}
@@ -238,6 +271,11 @@ export function InvestigationWorkspace() {
         scope={mainModel.scope}
         onClose={() => setQuickJumpOpen(false)}
         onChooseSymbol={explorerModel.onChooseSymbol}
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        aiEnabled={mainModel.ai.aiStatus.enabled}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n, type Messages } from '../shared/i18n/index.tsx';
 import {
   computeLayeredLayout,
@@ -67,6 +67,8 @@ function TraceDiagram({
   const { m, format } = useI18n();
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [zoomScale, setZoomScale] = useState(1);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const symbols = graph.symbols;
   if (!symbols.length) return null;
   const { columns, positions, visibleRelations, width, height } =
@@ -82,6 +84,19 @@ function TraceDiagram({
       </section>
     );
   }
+  const clampScale = (value: number) =>
+    Math.round(Math.min(1.5, Math.max(0.5, value)) * 100) / 100;
+  const zoomPercent = Math.round(zoomScale * 100);
+  const scaledWidth = Math.max(1, Math.round(width * zoomScale));
+  const scaledHeight = Math.max(1, Math.round(height * zoomScale));
+  const fitToContainer = () => {
+    const available = scrollRef.current?.clientWidth ?? 0;
+    if (available <= 0 || width <= 0) {
+      setZoomScale(1);
+      return;
+    }
+    setZoomScale(clampScale(Math.min(1, (available - 16) / width)));
+  };
   const hasFocus = hoveredNodeId !== null || hoveredEdgeId !== null;
   const focusedNodeIds = new Set<string>();
   const focusedEdgeIds = new Set<string>();
@@ -139,6 +154,49 @@ function TraceDiagram({
               </button>
             </div>
           ) : null}
+          <div
+            className="segmented-control trace-zoom-controls"
+            role="group"
+            aria-label={m.comprehension.diagramZoomLabel}
+          >
+            <button
+              type="button"
+              className="segment-btn"
+              aria-label={m.comprehension.diagramZoomOut}
+              title={m.comprehension.diagramZoomOut}
+              disabled={zoomScale <= 0.5}
+              onClick={() => setZoomScale((s) => clampScale(s - 0.15))}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="segment-btn"
+              aria-label={m.comprehension.diagramZoomReset}
+              title={m.comprehension.diagramZoomReset}
+              onClick={() => setZoomScale(1)}
+            >
+              {zoomPercent}%
+            </button>
+            <button
+              type="button"
+              className="segment-btn"
+              aria-label={m.comprehension.diagramZoomIn}
+              title={m.comprehension.diagramZoomIn}
+              disabled={zoomScale >= 1.5}
+              onClick={() => setZoomScale((s) => clampScale(s + 0.15))}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="segment-btn"
+              title={m.comprehension.diagramZoomFitTitle}
+              onClick={fitToContainer}
+            >
+              {m.comprehension.diagramZoomFit}
+            </button>
+          </div>
           <div className="trace-graph-legend" aria-hidden="true">
             <span className="legend-item legend-calls">CALLS</span>
             <span className="legend-item legend-references">REFERENCES</span>
@@ -152,6 +210,7 @@ function TraceDiagram({
         {m.trace.diagramScrollHint}
       </p>
       <div
+        ref={scrollRef}
         className="trace-graph-scroll"
         role="region"
         tabIndex={0}
@@ -161,8 +220,8 @@ function TraceDiagram({
           className="trace-graph"
           role="group"
           aria-label={`Bounded graph with ${symbols.length} returned symbols and ${visibleRelations.length} exact returned relationships.`}
-          width={width}
-          height={height}
+          width={scaledWidth}
+          height={scaledHeight}
           viewBox={`0 0 ${width} ${height}`}
           xmlns="http://www.w3.org/2000/svg"
         >

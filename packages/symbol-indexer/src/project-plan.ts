@@ -264,4 +264,26 @@ function markReferenceCycles(
     checkpoint();
     visit(path);
   }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const project of byPath.values()) {
+      checkpoint();
+      if (project.status !== 'ready') continue;
+      const badRef = project.referencePaths.find(
+        (ref) => byPath.get(ref)?.status === 'invalid',
+      );
+      if (!badRef) continue;
+      project.status = 'invalid';
+      project.diagnostics = [
+        ...project.diagnostics,
+        {
+          code: 'INVALID_PROJECT_REFERENCE',
+          message: 'Referenced project context is invalid or cyclic.',
+          path: badRef,
+        },
+      ];
+      changed = true;
+    }
+  }
 }

@@ -39,6 +39,7 @@ export async function probeWorkerWrites(
       await markScanRunning(db, jobId);
       await db`UPDATE codethread.scan_job SET git_object_format='sha1',git_commit_oid=${gitOid},
         git_tree_oid=${gitOid} WHERE id=${jobId}`;
+      await db`SELECT pg_advisory_xact_lock_shared(1919606128, hashtext(${emptyHash}))`;
       await db`INSERT INTO codethread.source_object(sha256,bytes,byte_length)
         VALUES(${emptyHash},${Buffer.alloc(0)},0) ON CONFLICT (sha256) DO NOTHING`;
       await db`INSERT INTO codethread.scan_input_file

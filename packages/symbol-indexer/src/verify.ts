@@ -330,6 +330,7 @@ export function verifyFacts(
           sameRange(test.range, decl.range),
       );
     }
+    const verifiedSteps = new Set<string>();
     for (const step of steps) {
       testStepSchema.parse(step);
       requireFact(
@@ -338,16 +339,23 @@ export function verifyFacts(
           evidence.has(step.sourceEvidenceId) &&
           step.evidenceIds.every((id) => evidence.has(id)),
       );
-      if (step.parentStepId !== null) {
+      if (step.parentStepId !== null && !verifiedSteps.has(step.id)) {
         const seen = new Set<string>([step.id]);
         let cursor: string | null = step.parentStepId;
-        while (cursor !== null) {
+        while (cursor !== null && !verifiedSteps.has(cursor)) {
           requireFact(!seen.has(cursor));
           seen.add(cursor);
           const parent = stepMap.get(cursor);
           requireFact(parent && parent.testId === step.testId);
           cursor = parent.parentStepId;
         }
+        if (cursor !== null) {
+          const parent = stepMap.get(cursor);
+          requireFact(parent && parent.testId === step.testId);
+        }
+        for (const id of seen) verifiedSteps.add(id);
+      } else {
+        verifiedSteps.add(step.id);
       }
     }
     for (const link of links) {

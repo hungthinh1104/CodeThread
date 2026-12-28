@@ -320,14 +320,18 @@ async function callBackend<R extends keyof typeof backendApiResponseSchemas>(
     response.ok || (options?.acceptStatus?.includes(response.status) ?? false);
   if (!accepted) {
     const parsedError = backendApiErrorResponseSchema.safeParse(value);
+    const rawMessage = parsedError.success
+      ? parsedError.data.error.message
+      : 'The local backend could not complete this request.';
+    const safeMessage = rawMessage
+      .replace(/[A-Za-z]:[\\/][^\s'"`]+/g, '<local-path>')
+      .replace(/(^|[\s'"`])\/(?:[^\s'"`/]+\/)+[^\s'"`]*/g, '$1<local-path>');
     throw new WorkspaceBffError(
       response.status,
       parsedError.success
         ? parsedError.data.error.code
         : 'BACKEND_REQUEST_FAILED',
-      parsedError.success
-        ? parsedError.data.error.message
-        : 'The local backend could not complete this request.',
+      safeMessage,
     );
   }
   try {

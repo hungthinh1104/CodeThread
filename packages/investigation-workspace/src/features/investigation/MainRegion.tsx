@@ -109,11 +109,14 @@ export function MainRegion({ inert, headingRef, model }: Props) {
   function copyCurrentLink() {
     if (typeof window === 'undefined' || !navigator.clipboard?.writeText)
       return;
-    void navigator.clipboard.writeText(window.location.href).then(() => {
-      setLinkCopied(true);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setLinkCopied(false), 1800);
-    });
+    void navigator.clipboard
+      .writeText(window.location.href)
+      .then(() => {
+        setLinkCopied(true);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setLinkCopied(false), 1800);
+      })
+      .catch(() => {});
   }
   const root = model.selected;
   const traceCount =

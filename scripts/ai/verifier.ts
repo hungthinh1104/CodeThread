@@ -22,7 +22,7 @@ export const STATIC_AI_DISCLAIMER =
   'Generated static synthesis (unverified). Static relationships and source excerpts do not prove runtime execution or passing tests.';
 
 const CLAUSE_SPLIT_PATTERN =
-  /(?<=[.!?])\s+|\n+|;\s*|[\u2014\u2013]\s*|\s+-\s+|:\s+|,\s+|(?:\s+(?:but|however|yet|whereas|although|though|still|nevertheless|nonetheless)\s+)|(?:\s+and\s+(?=(?:(?:[a-z_][\w$.]*|the\s+[a-z_][\w$.]*)\s+)?(?:is\b|are\b|was\b|were\b|will\b|executes?\b|executed\b|runs?\b|passes?\b|passed\b|succeeded\b|definitely\b|always\b|certainly\b|guaranteed\b|proven\b|confirmed\b)))/i;
+  /(?<=[.!?])\s+|\n+|;\s*|[\u2014\u2013]\s*|\s+-\s+|:\s+|,\s+|(?:\s+(?:but|however|yet|whereas|although|though|still|nevertheless|nonetheless|because|while|since|when|so|if)\s+)|(?:\s+and\s+(?=(?:(?:[a-z_][\w$.]*|the\s+[a-z_][\w$.]*)\s+)?(?:is\b|are\b|was\b|were\b|will\b|executes?\b|executed\b|runs?\b|passes?\b|passed\b|succeeded\b|definitely\b|always\b|certainly\b|guaranteed\b|proven\b|confirmed\b)))/i;
 
 const EPISTEMIC_OR_RUNTIME_NEGATION =
   /\b(?:(?:does\s+not|do\s+not|did\s+not|cannot|can't|couldn't|won't|will\s+not|never|fails?\s+to|unable\s+to|without)\s+(?:prove|establish|guarantee|confirm|imply|mean|show|demonstrate|indicate|ensure|verify|execute|run|invoke|call|pass|succeed)|(?:is\s+not|are\s+not|was\s+not|were\s+not|not|never)\s+(?:proven|established|guaranteed|confirmed|known|certain|shown|verified)|no\s+proof(?:\s+that)?)\b/i;
@@ -62,10 +62,15 @@ function isNegatedInSameClause(clause: string, matchIndex: number): boolean {
 export function hasRuntimeExecutionOverclaim(text: string): boolean {
   for (const clause of splitClauses(text)) {
     for (const pattern of RUNTIME_OVERCLAIM_PATTERNS) {
-      const match = pattern.exec(clause);
-      if (!match) continue;
-      if (!isNegatedInSameClause(clause, match.index)) {
-        return true;
+      const globalPattern = new RegExp(
+        pattern.source,
+        pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+      );
+      let match: RegExpExecArray | null;
+      while ((match = globalPattern.exec(clause)) !== null) {
+        if (!isNegatedInSameClause(clause, match.index)) {
+          return true;
+        }
       }
     }
   }
@@ -80,7 +85,7 @@ function checkRelationAssertion(
   const reasons: AiRejectionReason[] = [];
   if (asserted === 'non_exact') {
     if (
-      citedRelations.length > 0 &&
+      citedRelations.length === 0 ||
       citedRelations.every((relation) => relation.resolution === 'exact')
     ) {
       reasons.push('RELATION_KIND_MISMATCH');
@@ -319,10 +324,9 @@ export function verifyAiModelOutput(
   const safeUncertainties = parsedRaw.data.uncertainties.filter(
     (note) => !hasRuntimeExecutionOverclaim(note),
   );
-  const allClaimsRejected =
-    parsedRaw.data.claims.length > 0 && verifiedClaims.length === 0;
   const summary =
-    allClaimsRejected || hasRuntimeExecutionOverclaim(parsedRaw.data.summary)
+    verifiedClaims.length === 0 ||
+    hasRuntimeExecutionOverclaim(parsedRaw.data.summary)
       ? null
       : parsedRaw.data.summary;
 

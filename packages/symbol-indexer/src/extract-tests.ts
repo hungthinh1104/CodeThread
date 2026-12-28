@@ -30,12 +30,21 @@ export interface TestExtractionContext {
       ts.FunctionDeclaration | ts.MethodDeclaration | ts.VariableDeclaration,
   ) => boolean;
   readonly diagnostics: Diagnostic[];
+  readonly limits?: {
+    readonly maxTests: number;
+    readonly maxSteps: number;
+    readonly maxLinks: number;
+    readonly maxEvidence: number;
+    readonly maxDiagnostics: number;
+  };
+  readonly currentEvidenceCount?: () => number;
 }
 
 export interface TestExtractionResult {
   readonly tests: TestCase[];
   readonly testSteps: TestStep[];
   readonly testLinks: TestCodeLink[];
+  readonly exceeded: boolean;
 }
 
 type HookPhase = 'beforeAll' | 'beforeEach' | 'afterEach' | 'afterAll';
@@ -99,26 +108,33 @@ function extractCallbackBlock(
 function matchTestCall(node: ts.CallExpression): {
   kind: 'suite' | 'test' | 'hook';
   baseName: string;
+  baseIdent: ts.Identifier;
   parameterized: boolean;
   titleExpr?: ts.Expression | undefined;
   callbackExpr?: ts.Expression | undefined;
 } | null {
+  if (node.questionDotToken) return null;
   const expr = unwrapParens(node.expression);
+  if (ts.isPropertyAccessChain(expr)) return null;
   // Pattern: it.each(...)(name, fn), it.skipIf(cond)(name, fn), describe.runIf(cond)(name, fn)
   if (
     ts.isCallExpression(expr) &&
+    !expr.questionDotToken &&
     ts.isPropertyAccessExpression(expr.expression) &&
+    !ts.isPropertyAccessChain(expr.expression) &&
     (expr.expression.name.text === 'each' ||
       expr.expression.name.text === 'skipIf' ||
       expr.expression.name.text === 'runIf') &&
     ts.isIdentifier(expr.expression.expression)
   ) {
-    const baseName = expr.expression.expression.text;
+    const baseIdent = expr.expression.expression;
+    const baseName = baseIdent.text;
     const isEach = expr.expression.name.text === 'each';
     if (TEST_NAMES.has(baseName)) {
       return {
         kind: 'test',
         baseName,
+        baseIdent,
         parameterized: isEach,
         titleExpr: node.arguments[0],
         callbackExpr: node.arguments[1],
@@ -128,15 +144,16 @@ function matchTestCall(node: ts.CallExpression): {
       return {
         kind: 'suite',
         baseName,
+        baseIdent,
         parameterized: isEach,
         titleExpr: node.arguments[0],
         callbackExpr: node.arguments[1],
       };
     }
   }
-  let baseName: string | undefined;
+  let baseIdent: ts.Identifier | undefined;
   if (ts.isIdentifier(expr)) {
-    baseName = expr.text;
+    baseIdent = expr;
   } else if (
     ts.isPropertyAccessExpression(expr) &&
     ts.isIdentifier(expr.expression) &&
@@ -146,13 +163,15 @@ function matchTestCall(node: ts.CallExpression): {
       expr.name.text === 'skipIf' ||
       expr.name.text === 'runIf')
   ) {
-    baseName = expr.expression.text;
+    baseIdent = expr.expression;
   }
-  if (!baseName) return null;
+  if (!baseIdent) return null;
+  const baseName = baseIdent.text;
   if (SUITE_NAMES.has(baseName)) {
     return {
       kind: 'suite',
       baseName,
+      baseIdent,
       parameterized: false,
       titleExpr: node.arguments[0],
       callbackExpr: node.arguments[1],
@@ -162,6 +181,7 @@ function matchTestCall(node: ts.CallExpression): {
     return {
       kind: 'test',
       baseName,
+      baseIdent,
       parameterized: false,
       titleExpr: node.arguments[0],
       callbackExpr: node.arguments[1],
@@ -171,6 +191,7 @@ function matchTestCall(node: ts.CallExpression): {
     return {
       kind: 'hook',
       baseName,
+      baseIdent,
       parameterized: false,
       callbackExpr: node.arguments[0],
     };
@@ -178,10 +199,33 @@ function matchTestCall(node: ts.CallExpression): {
   return null;
 }
 
+function isLocalProductionImpl(
+  ctx: TestExtractionContext,
+  ident: ts.Identifier,
+): boolean {
+  let symbol = ctx.checker.getSymbolAtLocation(ident);
+  if (!symbol) return false;
+  if (symbol.flags & ts.SymbolFlags.Alias) {
+    symbol = ctx.checker.getAliasedSymbol(symbol);
+  }
+  const decls = symbol.declarations ?? [];
+  return decls.some((decl) => {
+    const sf = decl.getSourceFile();
+    if (!ctx.files.has(sf.fileName)) return false;
+    if (ts.isFunctionDeclaration(decl) && decl.body !== undefined) return true;
+    if (ts.isVariableDeclaration(decl) && decl.initializer !== undefined)
+      return true;
+    if (ts.isParameter(decl)) return true;
+    return false;
+  });
+}
+
 function isMockCall(node: ts.CallExpression): boolean {
+  if (node.questionDotToken) return false;
   const expr = unwrapParens(node.expression);
   if (
     ts.isPropertyAccessExpression(expr) &&
+    !ts.isPropertyAccessChain(expr) &&
     ts.isIdentifier(expr.expression) &&
     (expr.expression.text === 'jest' || expr.expression.text === 'vi') &&
     (expr.name.text === 'mock' ||
@@ -193,11 +237,29 @@ function isMockCall(node: ts.CallExpression): boolean {
   return false;
 }
 
+function hasExpectRoot(expr: ts.Expression): boolean {
+  let cur = unwrapParens(expr);
+  while (true) {
+    if (ts.isIdentifier(cur) && cur.text === 'expect') return true;
+    if (ts.isPropertyAccessExpression(cur)) {
+      cur = unwrapParens(cur.expression);
+      continue;
+    }
+    if (ts.isCallExpression(cur)) {
+      cur = unwrapParens(cur.expression);
+      continue;
+    }
+    return false;
+  }
+}
+
 function isAssertionCall(node: ts.CallExpression): boolean {
+  if (node.questionDotToken) return false;
   const expr = unwrapParens(node.expression);
-  if (ts.isIdentifier(expr) && expr.text === 'expect') return true;
+  if (hasExpectRoot(expr)) return true;
   if (
     ts.isPropertyAccessExpression(expr) &&
+    !ts.isPropertyAccessChain(expr) &&
     ts.isIdentifier(expr.expression) &&
     expr.expression.text === 'assert'
   )
@@ -310,10 +372,28 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
   const tests: TestCase[] = [];
   const testSteps: TestStep[] = [];
   const testLinks: TestCodeLink[] = [];
+  let exceeded = false;
+  const checkBudget = (): boolean => {
+    if (exceeded) return false;
+    const lim = ctx.limits;
+    if (!lim) return true;
+    if (
+      tests.length > lim.maxTests ||
+      testSteps.length > lim.maxSteps ||
+      testLinks.length > lim.maxLinks ||
+      (ctx.currentEvidenceCount?.() ?? 0) > lim.maxEvidence ||
+      ctx.diagnostics.length > lim.maxDiagnostics
+    ) {
+      exceeded = true;
+      return false;
+    }
+    return true;
+  };
   const textOrder = (a: string, b: string) =>
     Buffer.compare(Buffer.from(a), Buffer.from(b));
 
   for (const file of ctx.sourceFiles) {
+    if (!checkBudget()) break;
     const maybeMeta = ctx.files.get(file.fileName);
     if (!maybeMeta) continue;
     const sourceFileMeta: AnalysisFile = maybeMeta;
@@ -323,13 +403,19 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
       suitePath: readonly string[],
       inheritedHooks: readonly HookRecord[],
     ): void {
+      if (!checkBudget()) return;
       const localHooks: HookRecord[] = [];
       for (const stmt of statements) {
         if (!ts.isExpressionStatement(stmt)) continue;
         const expr = unwrapParens(stmt.expression);
         if (!ts.isCallExpression(expr)) continue;
         const matched = matchTestCall(expr);
-        if (!matched || matched.kind !== 'hook') continue;
+        if (
+          !matched ||
+          matched.kind !== 'hook' ||
+          isLocalProductionImpl(ctx, matched.baseIdent)
+        )
+          continue;
         const block = extractCallbackBlock(matched.callbackExpr);
         if (block) {
           localHooks.push({
@@ -341,25 +427,28 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
       const activeHooks = [...inheritedHooks, ...localHooks];
 
       for (const stmt of statements) {
+        if (!checkBudget()) return;
         if (!ts.isExpressionStatement(stmt)) continue;
         const expr = unwrapParens(stmt.expression);
         if (!ts.isCallExpression(expr)) continue;
         const matched = matchTestCall(expr);
-        if (!matched) continue;
+        if (!matched || isLocalProductionImpl(ctx, matched.baseIdent)) continue;
         if (matched.kind === 'suite') {
           const block = extractCallbackBlock(matched.callbackExpr);
           if (!block) continue;
           const title = staticTitle(matched.titleExpr);
-          scanStatements(
-            block.statements,
-            [...suitePath, title.name],
-            activeHooks,
-          );
+          const nextSuitePath =
+            suitePath.length < 64 ? [...suitePath, title.name] : suitePath;
+          scanStatements(block.statements, nextSuitePath, activeHooks);
           continue;
         }
         if (matched.kind !== 'test') continue;
         const block = extractCallbackBlock(matched.callbackExpr);
         if (!block) continue;
+        if (ctx.limits && tests.length >= ctx.limits.maxTests) {
+          exceeded = true;
+          return;
+        }
 
         const title = staticTitle(matched.titleExpr);
         const start = expr.getStart(file);
@@ -385,6 +474,9 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
             : title.isStatic
               ? 'none'
               : 'dynamic';
+        const rawCaseKey = `${sourceFileMeta.path}:${declEvidence.range.start.line}:${declEvidence.range.start.column}`;
+        const boundedCaseKey =
+          rawCaseKey.length > 1024 ? `case:${hash(rawCaseKey)}` : rawCaseKey;
         const testCase: TestCase = {
           snapshotId: ctx.snapshotId,
           id: testId,
@@ -396,16 +488,18 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
           range: declEvidence.range,
           declarationEvidenceId: declEvidence.id,
           parameterization,
-          caseKey:
-            parameterization === 'none'
-              ? null
-              : `${sourceFileMeta.path}:${declEvidence.range.start.line}:${declEvidence.range.start.column}`,
+          caseKey: parameterization === 'none' ? null : boundedCaseKey,
         };
         tests.push(testCase);
 
         let ordinal = 0;
         const emitPhaseBlock = (phase: StepPhase, phaseBlock: ts.Block) => {
           for (const statement of phaseBlock.statements) {
+            if (!checkBudget()) return;
+            if (ctx.limits && testSteps.length >= ctx.limits.maxSteps) {
+              exceeded = true;
+              return;
+            }
             const stmtStart = statement.getStart(file);
             const stmtEnd = statement.end;
             const stepEvidence = ctx.evidence(file, stmtStart, stmtEnd);
@@ -426,6 +520,8 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
             }[] = [];
 
             const visitStmt = (node: ts.Node, inAssert: boolean): void => {
+              // Do not attribute calls inside uncalled closures or mock factory callbacks.
+              if (ts.isFunctionLike(node)) return;
               if (ts.isCallExpression(node)) {
                 const mock = isMockCall(node);
                 const assertion = isAssertionCall(node);
@@ -433,10 +529,12 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
                 if (assertion) hasAssertion = true;
 
                 // Spy mock target: jest.spyOn(obj, 'method') / vi.spyOn(obj, 'method')
+                const unwrappedExpr = unwrapParens(node.expression);
                 if (
                   mock &&
-                  ts.isPropertyAccessExpression(node.expression) &&
-                  node.expression.name.text === 'spyOn' &&
+                  ts.isPropertyAccessExpression(unwrappedExpr) &&
+                  !ts.isPropertyAccessChain(unwrappedExpr) &&
+                  unwrappedExpr.name.text === 'spyOn' &&
                   node.arguments.length >= 2 &&
                   ts.isStringLiteral(node.arguments[1]!)
                 ) {
@@ -509,6 +607,11 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
 
             const seenSites = new Set<string>();
             for (const item of pendingLinks) {
+              if (!checkBudget()) return;
+              if (ctx.limits && testLinks.length >= ctx.limits.maxLinks) {
+                exceeded = true;
+                return;
+              }
               if (item.siteStart < stmtStart || item.siteEnd > stmtEnd)
                 continue;
               const dedupe = `${item.kind}:${item.siteStart}:${item.siteEnd}`;
@@ -614,5 +717,5 @@ export function extractTests(ctx: TestExtractionContext): TestExtractionResult {
       a.range.start.offset - b.range.start.offset ||
       textOrder(a.key, b.key),
   );
-  return { tests, testSteps, testLinks };
+  return { tests, testSteps, testLinks, exceeded };
 }
