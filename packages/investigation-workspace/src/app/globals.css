@@ -3572,3 +3572,96 @@ pre {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Warm Graphite Syntax Highlighting (uses verified >= 4.5:1 semantic tokens) */
+.tok-keyword {
+  color: var(--ct-focus);
+  font-weight: 550;
+}
+
+.tok-string {
+  color: var(--ct-accent);
+}
+
+.tok-comment {
+  color: var(--ct-muted);
+  font-style: italic;
+}
+
+.tok-number,
+.tok-literal,
+.tok-decorator {
+  color: var(--ct-references);
+}
+
+.tok-type {
+  color: var(--ct-calls);
+}
+
+/* Empty-State Primary CTA */
+.empty-state-cta {
+  margin-top: 4px;
+}
+
+/* Trace Graph Zoom Controls */
+.trace-zoom-controls .segment-btn {
+  min-width: 28px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard Shortcuts Dialog & Trigger */
+.shortcuts-help-btn {
+  min-width: 24px;
+  padding: 1px 7px;
+}
+
+.shortcuts-dialog {
+  width: min(460px, 100%);
+  padding: 16px 18px;
+}
+
+.shortcuts-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ct-border);
+}
+
+.shortcuts-dialog-head h2 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 650;
+  color: var(--ct-ink);
+}
+
+.shortcuts-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.82rem;
+}
+
+.shortcuts-row dd {
+  margin: 0;
+  color: var(--ct-muted);
+  text-align: right;
+}
+
+.shortcuts-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}

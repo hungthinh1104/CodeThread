@@ -123,6 +123,7 @@ export const en = {
     noSymbolLead: 'No symbol selected',
     noSymbolBody:
       'Choose a repository and symbol in Explorer to read its verified declaration, trace static CALLS and REFERENCES, inspect paths, or browse static tests.',
+    openRepositoriesCta: 'Manage & scan repositories →',
     loadingEvidence: 'Loading verified source evidence…',
     retryEvidence: 'Retry evidence',
     verifiedFullFile: 'Verified full source file',

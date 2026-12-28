@@ -4,11 +4,13 @@ import type { NavigationEntry } from './useWorkspaceHistory.ts';
 type ShortcutsInput = {
   enabled: boolean;
   quickJumpOpen: boolean;
+  shortcutsOpen: boolean;
   inspectorModal: boolean;
   aiEnabled: boolean;
   canBack: boolean;
   canForward: boolean;
   onToggleQuickJump: () => void;
+  onToggleShortcuts: () => void;
   onMoveHistory: (step: -1 | 1) => void;
   onSelectView: (view: NavigationEntry['view']) => void;
   onToggleExplorer: () => void;
@@ -27,12 +29,24 @@ export function useWorkspaceShortcuts(input: ShortcutsInput) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (input.inspectorModal) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        if (!input.enabled) return;
+        if (!input.enabled || input.shortcutsOpen) return;
         event.preventDefault();
         input.onToggleQuickJump();
         return;
       }
       if (input.quickJumpOpen) return;
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !isTypingTarget(event.target) &&
+        (event.key === '?' || (event.shiftKey && event.code === 'Slash'))
+      ) {
+        event.preventDefault();
+        input.onToggleShortcuts();
+        return;
+      }
+      if (input.shortcutsOpen) return;
       if (event.altKey && !event.ctrlKey && !event.metaKey) {
         if (event.key === 'ArrowLeft' && input.canBack) {
           event.preventDefault();
@@ -60,6 +74,8 @@ export function useWorkspaceShortcuts(input: ShortcutsInput) {
       } else if (event.key === ']') {
         event.preventDefault();
         input.onToggleInspector();
+      } else if (!input.enabled) {
+        return;
       } else if (event.key === '1') {
         input.onSelectView('source');
       } else if (event.key === '2') {
@@ -77,11 +93,13 @@ export function useWorkspaceShortcuts(input: ShortcutsInput) {
   }, [
     input.enabled,
     input.quickJumpOpen,
+    input.shortcutsOpen,
     input.inspectorModal,
     input.aiEnabled,
     input.canBack,
     input.canForward,
     input.onToggleQuickJump,
+    input.onToggleShortcuts,
     input.onMoveHistory,
     input.onSelectView,
     input.onToggleExplorer,

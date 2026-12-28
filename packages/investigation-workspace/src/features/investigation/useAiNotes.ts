@@ -126,13 +126,12 @@ export function useAiNotes(input: Input) {
       setError(null);
       setNotes(null);
 
-      // Hydrate multi-hop path metadata in parallel when drafting explain_path directly from Notes.
-      if (
-        activeTask === 'explain_path' &&
-        activeTarget &&
-        !overrides?.hasProjection &&
-        !pathContext
-      ) {
+      // Hydrate multi-hop path metadata in parallel when drafting explain_path without a current projection.
+      const needsHydration =
+        overrides?.hasProjection !== undefined
+          ? !overrides.hasProjection
+          : !pathContext;
+      if (activeTask === 'explain_path' && activeTarget && needsHydration) {
         void readSymbolPaths(
           root.id,
           activeTarget.id,

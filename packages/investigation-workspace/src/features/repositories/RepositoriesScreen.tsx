@@ -40,10 +40,14 @@ export function RepositoriesScreen() {
   const [registerPending, setRegisterPending] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [registerNotice, setRegisterNotice] = useState<string | null>(null);
-  const [scanPending, setScanPending] = useState(false);
+  const [scanPendingRepoId, setScanPendingRepoId] = useState<string | null>(
+    null,
+  );
   const [scanSubmitError, setScanSubmitError] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
-  const [pullPending, setPullPending] = useState(false);
+  const [pullPendingRepoId, setPullPendingRepoId] = useState<string | null>(
+    null,
+  );
   const [pullNotice, setPullNotice] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
 
@@ -174,7 +178,7 @@ export function RepositoriesScreen() {
   }
 
   async function handlePullRepository(repoId: string) {
-    setPullPending(true);
+    setPullPendingRepoId(repoId);
     setPullNotice(null);
     setPullError(null);
     try {
@@ -193,7 +197,7 @@ export function RepositoriesScreen() {
         setPullError(errorMessage(error));
       }
     } finally {
-      setPullPending(false);
+      setPullPendingRepoId((current) => (current === repoId ? null : current));
     }
   }
 
@@ -202,7 +206,7 @@ export function RepositoriesScreen() {
     revision: string,
     pathPrefixes?: readonly string[],
   ) {
-    setScanPending(true);
+    setScanPendingRepoId(repoId);
     setScanSubmitError(null);
     setScanNotice(null);
     try {
@@ -227,7 +231,7 @@ export function RepositoriesScreen() {
         setScanSubmitError(errorMessage(error));
       }
     } finally {
-      setScanPending(false);
+      setScanPendingRepoId((current) => (current === repoId ? null : current));
     }
   }
 
@@ -439,10 +443,14 @@ export function RepositoriesScreen() {
           scans={scans}
           scansLoading={scansLoading}
           scansError={scansError}
-          scanPending={scanPending}
+          scanPending={
+            selectedRepo !== undefined && scanPendingRepoId === selectedRepo.id
+          }
           scanSubmitError={scanSubmitError}
           scanNotice={scanNotice}
-          pullPending={pullPending}
+          pullPending={
+            selectedRepo !== undefined && pullPendingRepoId === selectedRepo.id
+          }
           pullNotice={pullNotice}
           pullError={pullError}
           onPullRepository={(repoId) => void handlePullRepository(repoId)}

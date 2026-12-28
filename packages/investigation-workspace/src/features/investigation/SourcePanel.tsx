@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BackendFileContentResponse } from '@codethread/contracts';
 import { useI18n } from '../shared/i18n/index.tsx';
@@ -178,6 +179,12 @@ export function SourcePanel(props: Props) {
           <div className="empty-workbench">
             <p className="empty-state-lead">{m.source.noSymbolLead}</p>
             <p className="empty-state-body">{m.source.noSymbolBody}</p>
+            <Link
+              href="/repositories"
+              className="btn-link btn-primary empty-state-cta"
+            >
+              {m.source.openRepositoriesCta}
+            </Link>
           </div>
         )
       ) : null}

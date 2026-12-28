@@ -123,6 +123,7 @@ export const vi = {
     noSymbolLead: 'Chưa chọn symbol nào',
     noSymbolBody:
       'Chọn kho mã và một symbol ở cột Khám phá để đọc khai báo đã xác thực, theo dõi CALLS và REFERENCES tĩnh, tìm đường dẫn hoặc xem bài test liên quan.',
+    openRepositoriesCta: 'Quản lý & quét kho mã →',
     loadingEvidence: 'Đang tải chứng cứ mã nguồn đã xác thực…',
     retryEvidence: 'Tải lại chứng cứ',
     verifiedFullFile: 'Toàn bộ file nguồn đã xác thực',

@@ -7,6 +7,7 @@ import { EvidenceInspector } from './EvidenceInspector.tsx';
 import { ExplorerRegion } from './ExplorerRegion.tsx';
 import { MainRegion } from './MainRegion.tsx';
 import { QuickJumpDialog } from './QuickJumpDialog.tsx';
+import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { useWorkbenchLayout } from './useWorkbenchLayout.ts';
 import { useWorkspaceController } from './useWorkspaceController.ts';
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts.ts';
@@ -36,15 +37,24 @@ export function InvestigationWorkspace() {
   } = useWorkspaceController();
   const layout = useWorkbenchLayout();
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useWorkspaceShortcuts({
     enabled: Boolean(workspace && explorerModel.projects),
     quickJumpOpen,
+    shortcutsOpen,
     inspectorModal: inspector.inspectorModal,
     aiEnabled: mainModel.ai.aiStatus.enabled,
     canBack: history.canBack,
     canForward: history.canForward,
-    onToggleQuickJump: () => setQuickJumpOpen((prev) => !prev),
+    onToggleQuickJump: () => {
+      setShortcutsOpen(false);
+      setQuickJumpOpen((prev) => !prev);
+    },
+    onToggleShortcuts: () => {
+      setQuickJumpOpen(false);
+      setShortcutsOpen((prev) => !prev);
+    },
     onMoveHistory: history.move,
     onSelectView: mainModel.onViewChange,
     onToggleExplorer: layout.toggleExplorer,
@@ -64,7 +74,7 @@ export function InvestigationWorkspace() {
     mainModel.onSelectEvidence(id, trigger, relationId, verifiedFromPath);
   };
 
-  const modalOpen = inspector.inspectorModal || quickJumpOpen;
+  const modalOpen = inspector.inspectorModal || quickJumpOpen || shortcutsOpen;
   const handleFilterModule = (directory: string) => {
     layout.expandExplorer();
     mainModel.onFilterModule(directory);
@@ -205,15 +215,30 @@ export function InvestigationWorkspace() {
         }
         inert={modalOpen}
         leftExtra={
-          !inspector.compactViewport && layout.isCustomized ? (
+          <>
             <button
-              className="status-btn"
+              id="shortcuts-help-trigger"
+              className="status-btn shortcuts-help-btn"
               type="button"
-              onClick={layout.resetLayout}
+              aria-label={m.comprehension.shortcutsBtnLabel}
+              title={m.comprehension.shortcutsBtnLabel}
+              onClick={() => {
+                setQuickJumpOpen(false);
+                setShortcutsOpen(true);
+              }}
             >
-              {m.status.resetLayout}
+              ?
             </button>
-          ) : null
+            {!inspector.compactViewport && layout.isCustomized ? (
+              <button
+                className="status-btn"
+                type="button"
+                onClick={layout.resetLayout}
+              >
+                {m.status.resetLayout}
+              </button>
+            ) : null}
+          </>
         }
         rightExtra={
           workspace ? (
@@ -246,6 +271,11 @@ export function InvestigationWorkspace() {
         scope={mainModel.scope}
         onClose={() => setQuickJumpOpen(false)}
         onChooseSymbol={explorerModel.onChooseSymbol}
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        aiEnabled={mainModel.ai.aiStatus.enabled}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );
